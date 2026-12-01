@@ -9,7 +9,7 @@
 - **PR #21 首轮复核修复提交：** `a80e57b29d32e17c3a24764faac7ef7c91773c6b`
 - **PR #21 第二轮复核修复提交：** `2c44652738b74b11ec7962abd5e977b9bb98bdd6`
 - **PR #21 第三轮复核修复提交：** `82d3847f6edbeb7aead99f75d061e74d52762433`
-- **状态：** PR #21 三轮 Codex Review（代码审查）的五条 P2 意见和一项 Spec（方案）复核缺口已修复；后续完整分支复核又发现一项 URI（统一资源标识符）解析错误类型边界问题，已由提交 `8ad7683` 修复。当前全量单测 681/681、契约测试 134/134、安全测试 1/1，语句与分支覆盖率均为 100%。针对修复提交的 Codex 代码扫描无可执行发现；Codex 安全扫描仍待完成。合并前不启动下一片。
+- **状态（2026-11-26 快照）：** PR #21 三轮 Codex Review（代码审查）的五条 P2 意见和一项 Spec（方案）复核缺口已修复；后续完整分支复核又发现一项 URI（统一资源标识符）解析错误类型边界问题，已由提交 `8ad7683` 修复。该快照时全量单测 681/681、契约测试 134/134、安全测试 1/1，语句与分支覆盖率均为 100%；当时最终 Q15 安全扫描仍待完成。PR #21 后续通过 CI 并已合并；PR 正文记载 Q15 扫描无可执行发现，但最终 head 的扫描回执未能从可见记录中核实，详见文末“合并后状态”及“合并后代码审计复核”。
 
 ## 范围
 
@@ -236,4 +236,64 @@ PR #21 的 Codex Review（代码审查）在提交 `7176b34` 上指出两处 P2 
 | 目录、基准清单结构、品牌检查 | PASS（通过）；仅验证基准清单结构，50 个基准场景未执行 |
 | 工作流结论 | PASS（通过），运行 ID：`46581134834`；PR 头 `eefbc8b5d509de47b431e9e374c1c22c9dd1b040` |
 
-该 CI（持续集成）runner（执行环境）实际运行技能包构建测试并读取 `/proc/self/mountinfo`；嵌套挂载点拒绝行为仍由模拟挂载点的单元测试覆盖，没有在 runner 上创建真实嵌套挂载。Q15 Codex 安全扫描的生产代码范围与提交 `2b73655` 一致；`eefbc8b` 只增加跨平台覆盖单测，代码审查无发现。PR 仍开放，由项目负责人最终确认并手动合并。
+该 CI（持续集成）runner（执行环境）实际运行技能包构建测试并读取 `/proc/self/mountinfo`；嵌套挂载点拒绝行为仍由模拟挂载点的单元测试覆盖，没有在 runner 上创建真实嵌套挂载。Q15 Codex 安全扫描的生产代码范围与提交 `2b73655` 一致；`eefbc8b` 只增加跨平台覆盖单测，代码审查无发现。截至本段记录完成时，PR 仍开放，等待项目负责人最终确认并手动合并；合并后状态见文末。
+
+## 合并后状态（2026-12-01）
+
+上文“PR 仍开放”是合并前的状态快照，现由本节更新。PR [#21](https://github.com/naodeng/bugmaster/pull/21) 已于 2026-12-01 合并，合并提交为 `b8f77bce62040336649bb56b1448fc06b94af978`。最终 PR 头 `858d6058cc4fcb22dd26e7348739cfec31afddba` 的 GitHub Actions #145 通过；713 项单测（4 项按条件跳过）、134 项契约测试、1 项安全测试和 100% 行/分支覆盖（3510/3510、1286/1286）均有验证记录。PR 正文记载 Q15 Codex 代码/安全扫描无可执行发现；2026-12-01 回查到的 GitHub 代码审查回执对应 `4bd291a1d5842ca9db678d0c01f49f69640938b9`，安全审查回执对应 `4a4c46d9a4d8818f07086c137996c50ac3afe3be`，本地开发记录中的聚焦安全扫描对应 `2b73655dde5efbff7c08ffb485289e874a111276`，都早于最终 PR 头。现有回执未能证明扫描针对 `858d605`；这不证明扫描没有发生，但按 ADR-015 不将最终 head 的 Q15 扫描标为已核实。50 个基准场景仍未执行；完整产品仍为 Release No-Go（暂不发布）。
+
+## PR #21 合并后代码审计复核（2026-12-01）
+
+PR #21 最终 head `858d6058cc4fcb22dd26e7348739cfec31afddba` 与合并提交 `b8f77bce62040336649bb56b1448fc06b94af978` 的 Git tree 相同。Codex 复核该最终源码树相对 PR 基线 `42f9b5db5a2085fb6ce4e8c1f2db4582389179ef` 的代码，发现以下四项 P2；新增回归用例均在生产修复前运行失败：
+
+1. 等价 URI（统一资源标识符）别名指向带嵌套 `$id` 的 Schema（数据结构规则）时，加载期用规范 URI（统一资源标识符）检查相对引用，而运行时仍沿用别名基准，造成 `is_valid()` 对合法输入抛出 `Unresolvable`。
+2. 嵌套 Schema 声明 Draft 7（旧版 JSON Schema 标准）时，`dependencies`（依赖规则）的部分子规则可能未进入引用闭包扫描，未注册引用延迟到运行时才失败。
+3. 顶层 Schema 保留 `required: ["schemaVersion"]` 但删去 `type: object` 时，JSON Schema 会对数字等非对象输入忽略 `required`，因此输入可绕过版本约束。
+4. URI 中的空查询标记 `?` 经解析器规范化后与无查询地址混同，可能将引用解析到不同 `$id` 的 Schema。
+
+### 修复与验证
+
+- 先增加四项缺陷回归（嵌套资源锚点别名、非 2020-12 嵌套方言、缺少对象根类型、空查询 URI），初次 46 项注册表测试中四项均失败或报错；随后把空查询 `$id` 与空查询引用拆成两个独立用例。修复后定向套件共 47 项。
+- 修复后定向注册表单测：PASS，47/47。
+- 全量单测与覆盖采集：PASS，718/718；行覆盖 3517/3517、分支覆盖 1290/1290，均 100%，无未覆盖行或部分分支。
+- 契约测试、安全测试：PASS，134/134、1/1；`validate_catalog.py`、`check_branding.py` 和基准清单结构检查均通过。50 个基准场景仍未执行。
+- `quality_gate.py --mode check`：NO-GO（预期），原因是功能清单未冻结、功能执行覆盖不足及核心 Happy/Negative/Edge（成功/失败/边界）场景证据缺失；与本地单元代码覆盖率门禁分开记录。
+- 原四项合并后缺陷及本节复核新发现的两个问题已在 `44acae8` 修复并提交到 `develop`。Q15 Codex 代码/安全扫描仍须针对最终 PR head 完成；准确回执将在 PR 证据中记录，之后由项目所有者审阅和手动合并。
+
+## 补充修复与单元行覆盖门槛调整（2026-12-01）
+
+实现提交：`44acae8`（`fix: align schema registry and quality gate rules`）。开发环境：macOS、Python 3.12.16；固定验证依赖 `jsonschema[format-nongpl]==4.26.0` 和 `coverage==7.13.3`，位于 `/private/tmp/bugmaster-final-verification-deps`。
+
+### RED：复现复核问题
+
+- 针对 PR #21 合并后复核发现的四项 P2，先写回归用例：首次 46 项注册表测试中四项均失败或报错，再将空查询 `$id` 与引用拆分为独立用例。
+- 对提交 `34d647a` 的 Codex 代码扫描又发现动态锚点可能将合法相对引用按错误 URI 基准检查，以及等价 Draft 2020-12 空片段方言 URI 被字符串比较拒绝。新动态锚点用例在修复前以 `schema-reference-unresolved:child.json` 失败；根/嵌套 `.../schema#` 两个方言用例在修复前均以 `schema-draft-unsupported` 失败。
+- 按项目所有者指示把单元**行覆盖率**门槛调为至少 85%。更新后，覆盖率函数与 CI 工作流测试在旧的 100% 断言下失败，证明两个门禁都需要同步。
+
+### GREEN：最小实现
+
+- 嵌套与顶层 `$schema` 通过现有 URI 规范化规则识别 Draft 2020-12 等价写法；非该方言以及空查询写法仍拒绝。
+- `$dynamicRef` 的闭包扫描按动态解析选中资源的 `$id` 继续计算基准；普通引用和 JSON Pointer 继续使用各自的运行时基准。
+- 把空查询引用拒绝移到 URI 解析 `try` 之外，避免 `SchemaRegistryError` 因继承 `ValueError` 被重复包装。
+- `scripts/quality_gate.py` 与 `.github/workflows/contract.yml` 使用整数交叉相乘检查 `covered_lines / num_statements >= 0.85`。分支覆盖单独报告；业务功能 >60% 与核心三类场景门禁不变。
+
+### REFACTOR：结构复核
+
+- 方言识别复用 `_schema_id_key()` 现有的协议/主机规范化和默认端口处理；不增加依赖。
+- 动态锚点分支只使用解析结果的资源 ID 推导基准，不读取 `referencing.Resolver` 私有属性；保持 Pointer 专用跟踪器和现有引用闭包流程。
+
+### VERIFY：最终验证
+
+| 检查 | 命令 / 范围 | 结果 |
+|---|---|---|
+| Schema 注册表定向单测 | `PYTHONPATH=/private/tmp/bugmaster-final-verification-deps PYTHONDONTWRITEBYTECODE=1 python3.12 -m unittest discover -s tests/unit -p test_schema_registry.py -q` | PASS，50/50 |
+| 85% 门槛与 CI 断言 | `PYTHONPATH=/private/tmp/bugmaster-final-verification-deps PYTHONDONTWRITEBYTECODE=1 python3.12 -m unittest discover -s tests/contracts -p test_quality_gate.py -q`；`PYTHONPATH=/private/tmp/bugmaster-final-verification-deps PYTHONDONTWRITEBYTECODE=1 python3.12 -m unittest discover -s tests/unit -p test_script_tools.py -q` | PASS，5/5、47/47；84% 拒绝、85% 接受，空分母拒绝 |
+| 全量单测与覆盖采集 | `COVERAGE_FILE=/private/tmp/bugmaster-develop-final.coverage PYTHONPATH=/private/tmp/bugmaster-final-verification-deps PYTHONDONTWRITEBYTECODE=1 python3.12 -m coverage run --branch --source=bugmaster_core,scripts -m unittest discover -s tests/unit -q` | PASS，721/721 |
+| 行与分支覆盖 | `COVERAGE_FILE=/private/tmp/bugmaster-develop-final.coverage PYTHONPATH=/private/tmp/bugmaster-final-verification-deps PYTHONDONTWRITEBYTECODE=1 python3.12 -m coverage json -o /private/tmp/bugmaster-develop-final-coverage.json`；读取 JSON 中 `totals.covered_lines / num_statements` 与 `covered_branches / num_branches` | 行 3524/3527（99.91%）；分支 1293/1294（99.92%），分别报告，均高于新行覆盖门槛 |
+| 契约 / 安全测试 | `PYTHONPATH=/private/tmp/bugmaster-final-verification-deps PYTHONDONTWRITEBYTECODE=1 python3.12 -m unittest discover -s tests/contracts -q`；`PYTHONPATH=/private/tmp/bugmaster-final-verification-deps PYTHONDONTWRITEBYTECODE=1 python3.12 -m unittest discover -s tests/security -q` | PASS，134/134、1/1 |
+| 目录、基准清单结构、品牌检查 | `PYTHONPATH=/private/tmp/bugmaster-final-verification-deps PYTHONDONTWRITEBYTECODE=1 python3.12 scripts/validate_catalog.py`；`PYTHONPATH=/private/tmp/bugmaster-final-verification-deps PYTHONDONTWRITEBYTECODE=1 python3.12 scripts/validate_benchmark.py`；`PYTHONPATH=/private/tmp/bugmaster-final-verification-deps PYTHONDONTWRITEBYTECODE=1 python3.12 scripts/check_branding.py` | PASS；50 个基准场景未执行 |
+| 业务质量门禁 | `PYTHONPATH=/private/tmp/bugmaster-final-verification-deps PYTHONDONTWRITEBYTECODE=1 python3.12 scripts/quality_gate.py --mode check --coverage /private/tmp/bugmaster-develop-final-coverage.json` | NO-GO（预期）：功能清单未冻结、实测功能覆盖不足、核心 Happy/Negative/Edge 证据缺失；单元行覆盖门禁已通过 |
+| Diff 检查 | `git diff --cached --check` | PASS |
+| Q15 代码/安全扫描 | 最终 PR head | 准确 commit SHA 与扫描回执记录在 PR 证据中；本表不维护易变的扫描状态 |
+
+当前完整产品仍为 Release No-Go；本地基准结构检查不代表 50 个场景已运行。Codex 扫描不代表独立真人安全审查或完整渗透测试。
