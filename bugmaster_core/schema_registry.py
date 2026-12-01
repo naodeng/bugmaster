@@ -263,6 +263,7 @@ def _load_schema_bundle(schemas_directory):
     resources_by_contents_id = {
         id(resource.contents): resource for resource in root_resources.values()
     }
+    schema_resource_contents_ids = set()
 
     def register_resources(
         resource,
@@ -277,9 +278,10 @@ def _load_schema_bundle(schemas_directory):
                 base_uri,
                 root_base_is_effective=root_base_is_effective,
             ):
+                contents_id = id(candidate.contents)
+                schema_resource_contents_ids.add(contents_id)
                 if skip_root and candidate is resource:
                     continue
-                contents_id = id(candidate.contents)
                 if contents_id in resources_by_contents_id:
                     continue
                 if candidate.id() is None:
@@ -356,6 +358,9 @@ def _load_schema_bundle(schemas_directory):
             target_is_registered_resource = (
                 resolved_contents_id in resources_by_contents_id
             )
+            target_is_schema_resource = (
+                resolved_contents_id in schema_resource_contents_ids
+            )
             reference_fragment = urldefrag(reference)[1]
             pointer_reference = reference_fragment.startswith("/")
             target_resource = None
@@ -366,7 +371,7 @@ def _load_schema_bundle(schemas_directory):
                     reference_fragment,
                 )
                 target_cache_key = (resolved_contents_id, target_base_uri)
-                if not target_is_registered_resource:
+                if not target_is_schema_resource:
                     target_resource = pointer_target_resources.get(
                         target_cache_key
                     )
@@ -374,7 +379,7 @@ def _load_schema_bundle(schemas_directory):
             if target_resource is None:
                 target_contents = (
                     deepcopy(resolved.contents)
-                    if pointer_reference and not target_is_registered_resource
+                    if pointer_reference and not target_is_schema_resource
                     else resolved.contents
                 )
                 _normalize_schema_dialects(target_contents, DRAFT202012)
@@ -382,7 +387,7 @@ def _load_schema_bundle(schemas_directory):
                     target_contents,
                     default_specification=DRAFT202012,
                 )
-                if pointer_reference and not target_is_registered_resource:
+                if pointer_reference and not target_is_schema_resource:
                     pointer_target_resources[target_cache_key] = target_resource
 
             if not pointer_reference and (

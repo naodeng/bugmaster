@@ -436,6 +436,33 @@ class SchemaRegistryTests(unittest.TestCase):
         }
         self.assertFalse(validator.is_valid(instance))
 
+    def test_pointer_reference_to_schema_subresource_does_not_duplicate_nested_ids(self):
+        root = _schema("https://example.test/root.json")
+        root["$defs"] = {
+            "wrapper": {
+                "type": "object",
+                "$defs": {
+                    "nested": {"$id": "nested.json", "type": "string"}
+                },
+                "properties": {"value": {"$ref": "nested.json"}},
+            }
+        }
+        root["properties"]["payload"] = {"$ref": "#/$defs/wrapper"}
+        self.write_schema("root.schema.json", root)
+
+        validator = get_schema_validator("root.schema.json", self.directory)
+
+        self.assertTrue(
+            validator.is_valid(
+                {"schemaVersion": "1.0", "payload": {"value": "ok"}}
+            )
+        )
+        self.assertFalse(
+            validator.is_valid(
+                {"schemaVersion": "1.0", "payload": {"value": 1}}
+            )
+        )
+
     def test_nested_schema_id_resolves_its_relative_references(self):
         root = _schema("https://example.test/root.json")
         nested = {
