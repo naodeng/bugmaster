@@ -445,6 +445,10 @@ class ScriptToolsTests(unittest.TestCase):
 
             self.assertFalse(output.exists())
 
+    def test_linux_mount_point_scan_skips_non_linux_platforms(self):
+        with patch.object(build_standalone.sys, "platform", "darwin"):
+            self.assertEqual(build_standalone._linux_mount_points(), set())
+
     def test_linux_mountinfo_parser_decodes_escaped_mountpoints(self):
         mountinfo = (
             "36 25 0:32 / /tmp/bugmaster\\040skills\\134external rw "
