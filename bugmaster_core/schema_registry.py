@@ -27,6 +27,14 @@ class _BaseUriTracker:
         return _BaseUriTracker(urljoin(self.base_uri, resource_id))
 
 
+def _has_empty_query(uri):
+    try:
+        parsed = urlsplit(uri)
+    except ValueError:
+        return False
+    return not parsed.query and "?" in uri.split("#", 1)[0]
+
+
 def _pointer_base_uri(registry, base_uri, pointer):
     resource = registry.get_or_retrieve(base_uri).value
     tracker = _BaseUriTracker(base_uri)
@@ -58,8 +66,16 @@ def _schema_id_key(uri):
 
 def _schema_resources(resource, base_uri, root_base_is_effective=False):
     contents = resource.contents
+    if (
+        isinstance(contents, dict)
+        and "$schema" in contents
+        and contents["$schema"] != _DRAFT_2020_12
+    ):
+        raise SchemaRegistryError("schema-draft-unsupported")
     declared_id = contents.get("$id") if isinstance(contents, dict) else None
-    if isinstance(declared_id, str) and "#" in declared_id:
+    if isinstance(declared_id, str) and (
+        "#" in declared_id or _has_empty_query(declared_id)
+    ):
         raise SchemaRegistryError("schema-id-invalid")
     resource_id = resource.id()
     if root_base_is_effective and resource_id:
@@ -84,6 +100,10 @@ def _schema_resources(resource, base_uri, root_base_is_effective=False):
 
 
 def _reference_base_uri(base_uri, reference):
+    if _has_empty_query(reference):
+        raise SchemaRegistryError(
+            "schema-reference-unresolved:{}".format(reference)
+        )
     try:
         if reference.startswith("#"):
             return urldefrag(base_uri)[0]
@@ -126,7 +146,6 @@ def _load_schema_bundle(schemas_directory):
             raise SchemaRegistryError(
                 "schema-draft-unsupported:{}".format(schema_path.name)
             )
-
         schema_id = schema.get("$id")
         if not isinstance(schema_id, str) or not schema_id:
             raise SchemaRegistryError(
@@ -138,7 +157,11 @@ def _load_schema_bundle(schemas_directory):
             raise SchemaRegistryError(
                 "schema-id-invalid:{}".format(schema_path.name)
             ) from error
-        if not parsed_schema_id.scheme or "#" in schema_id:
+        if (
+            not parsed_schema_id.scheme
+            or "#" in schema_id
+            or _has_empty_query(schema_id)
+        ):
             raise SchemaRegistryError(
                 "schema-id-invalid:{}".format(schema_path.name)
             )
@@ -176,6 +199,10 @@ def _load_schema_bundle(schemas_directory):
             raise SchemaRegistryError(
                 "schema-invalid:{}".format(schema_path.name)
             ) from error
+        if schema.get("type") != "object":
+            raise SchemaRegistryError(
+                "schema-root-type-invalid:{}".format(schema_path.name)
+            )
 
         schemas[schema_path.name] = schema
         schema_ids.add(schema_id_key)
@@ -197,11 +224,6 @@ def _load_schema_bundle(schemas_directory):
     }
     resources_by_contents_id = {
         id(resource.contents): resource for resource in root_resources.values()
-    }
-    root_resource_contents_ids = set(resources_by_contents_id)
-    resource_uris_by_contents_id = {
-        id(resource.contents): schema_id
-        for schema_id, resource in root_resources.items()
     }
 
     def register_resources(
@@ -233,7 +255,6 @@ def _load_schema_bundle(schemas_directory):
                 registered_ids.add(effective_uri_key)
                 resources_by_id_key[effective_uri_key] = candidate
                 resources_by_contents_id[contents_id] = candidate
-                resource_uris_by_contents_id[contents_id] = effective_uri
         except SchemaRegistryError:
             raise
         except (ValueError, TypeError) as error:
@@ -304,13 +325,6 @@ def _load_schema_bundle(schemas_directory):
                     reference_uri,
                     reference_fragment,
                 )
-            elif (
-                target_is_registered_resource
-                and resolved_contents_id not in root_resource_contents_ids
-            ):
-                target_base_uri = resource_uris_by_contents_id[
-                    resolved_contents_id
-                ]
             else:
                 target_base_uri = reference_uri
             target_resource = Resource.from_contents(
