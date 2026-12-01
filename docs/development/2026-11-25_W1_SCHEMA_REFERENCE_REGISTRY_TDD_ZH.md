@@ -182,3 +182,34 @@ PR #21 的 Codex Review（代码审查）在提交 `7176b34` 上指出两处 P2 
 | Diff 空白检查 | `git diff --check` | PASS |
 | 修复提交的 Q15 Codex 代码扫描 | `PYTHONPATH=/private/tmp/bugmaster-provenance-test-deps codex review --commit 8ad7683ce0b9e17d1f93c0e7e32e33262b988c2f` | PASS；针对修复提交无可执行发现；PR 先前完整代码扫描仍对应修复前的 PR 头 |
 | Q15 Codex 安全扫描 | 当前提交 | PENDING（待完成）；合并前仍需获得扫描结论 |
+
+## PR #21（拉取请求 #21）：最终复核、全量验证与 Q15 扫描（2026-12-01）
+
+本节取代上文“Q15 扫描待完成”及“依赖缺失、全量门禁未验证”的当前状态。代码与测试提交：`2b73655dde5efbff7c08ffb485289e874a111276`；验证环境：macOS、Python 3.12.16，依赖为 `jsonschema[format-nongpl]==4.26.0` 与 `coverage==7.13.3`，安装在 `/private/tmp/bugmaster-final-verification-deps`。
+
+### 本轮实现与审查范围
+
+- Skill（技能）来源树在打包前拒绝符号链接、目录联接、越出可信根目录的路径以及 Linux 嵌套挂载点；`/proc/self/mountinfo`（当前进程挂载信息）解析失败时按失败关闭处理。
+- 新清单使用 `posix-v1`（POSIX 路径格式版本）；旧清单兼容路径只在无规范化冲突时尝试反斜杠转换。输出替换前校验文件摘要与目录清单，未标记或被修改的目录拒绝覆盖；新包先在暂存目录完整生成，再替换旧包并在失败时恢复。
+- 增加路径越界、符号链接/目录联接、挂载信息解析、旧清单兼容、特殊文件和输出恢复等回归用例。
+
+### VERIFY（验证）：最终验证结果
+
+| 检查 | 命令 / 范围 | 结果 |
+|---|---|---|
+| Python 3.12 全量单测与覆盖采集 | `PYTHONPATH=/private/tmp/bugmaster-final-verification-deps PYTHONDONTWRITEBYTECODE=1 python3.12 -m coverage run --branch --source=bugmaster_core,scripts -m unittest discover -s tests/unit -q` | PASS（通过），712/712 |
+| 代码行与分支覆盖率 | `PYTHONPATH=/private/tmp/bugmaster-final-verification-deps python3.12 -m coverage report -m --fail-under=100`，结果文件 `coverage.json` | PASS（通过），3510/3510 语句、1286/1286 分支，均 100%，无排除项 |
+| 契约 / 安全测试 | `PYTHONPATH=/private/tmp/bugmaster-final-verification-deps python3.12 -m unittest discover -s tests/contracts -q`；同环境运行 `python3.12 -m unittest discover -s tests/security -q` | PASS（通过），134/134、1/1 |
+| 目录、基准清单结构、品牌检查 | `PYTHONPATH=/private/tmp/bugmaster-final-verification-deps python3.12 scripts/validate_catalog.py`；同环境运行 `scripts/validate_benchmark.py`、`scripts/check_branding.py` | PASS（通过）；只验证基准清单结构，未执行基准场景 |
+| Python 3.9.6 兼容路径 | `python3.9 -m unittest tests.unit.test_script_tools -q`；独立包契约测试 | PASS（通过），46/46、1/1 |
+| 代码审查 | `codex review --uncommitted`，审查对象与提交 `2b73655` 内容一致 | PASS（通过）；无可执行缺陷；46 项脚本定向测试及 `git diff --check` 通过 |
+| Q15 Codex 安全扫描（自动化安全审查） | 已完成 PR（拉取请求）基线扫描；随后对即将纳入提交 `2b73655` 的未提交代码/测试差异作只读聚焦扫描，覆盖挂载点解析、符号链接/目录联接、路径格式和暂存替换 | PASS（通过）；无可执行安全发现 |
+| GitHub Actions（GitHub 自动化工作流） | 旧 PR 头 `c3c6b183` 的运行 `45773131117` | FAIL（失败），因当时覆盖率低于 100%；修复后新提交尚待推送触发远端 CI（持续集成） |
+| Release Gate（发布门禁） | 当前发布条件 | NO-GO（暂不发布）：功能清单未冻结、业务执行覆盖未超过 60%、核心场景缺少实际执行证据 |
+
+### 安全与兼容范围
+
+- Q15 结果是 Codex 对源码的自动化静态安全审查，不等于独立真人安全审查或完整渗透测试。PR 保持开放，由项目负责人最终确认并手动合并。
+- Windows Python 3.12 以下没有 `Path.is_junction()`（路径目录联接检测）接口；实现会失败关闭，因此该环境无法构建 Skill 包。POSIX 路径中的字面反斜杠在 Windows 上不能保证往返还原；仓库内未发现依赖这类路径的消费者。
+- Linux 挂载信息解析由单元测试夹具覆盖；本机是 macOS，未在真实 Linux 环境验证 `/proc/self/mountinfo` 集成路径。macOS 构建不枚举原生挂载点；若未来需要在可被不可信嵌套挂载影响的环境构建，应补充该平台的边界验证。
+- 50 个基准场景未执行；本地静态检查、远端 CI、真实基准执行和发布批准分别记录，不相互替代。
