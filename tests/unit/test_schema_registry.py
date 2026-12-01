@@ -234,6 +234,10 @@ class SchemaRegistryTests(unittest.TestCase):
 
         validator = get_schema_validator("root.schema.json", self.directory)
 
+        self.assertEqual(
+            validator.schema["$defs"]["recursive"]["$id"],
+            "https://example.test/a/a.json",
+        )
         self.assertTrue(
             validator.is_valid(
                 {

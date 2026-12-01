@@ -218,11 +218,12 @@ def _load_schema_bundle(schemas_directory):
 
     registry = Registry()
     root_resources = {}
-    for schema in schemas.values():
+    for schema_name, schema in list(schemas.items()):
         try:
             resource = Resource.from_contents(deepcopy(schema))
             registry = registry.with_resource(schema["$id"], resource)
             root_resources[schema["$id"]] = resource
+            schemas[schema_name] = resource.contents
         except (ValueError, TypeError) as error:
             raise SchemaRegistryError("schema-resource-invalid") from error
 
