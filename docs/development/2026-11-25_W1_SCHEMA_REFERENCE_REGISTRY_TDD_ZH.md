@@ -300,28 +300,33 @@ PR #21 最终 head `858d6058cc4fcb22dd26e7348739cfec31afddba` 与合并提交 `b
 
 ## 动态锚点运行时基址一致性修复（2026-12-01）
 
-最终复核发现：闭包扫描对注册表深拷贝中的相对嵌套 `$id` 进行了绝对化，但 `get_schema_validator()` 仍把原始 Schema（数据结构规则）传给校验器。动态锚点选择资源的顺序变化时，运行时可能把 `a/a.json` 相对拼接到错误基准，令后续 `child.json` 解析失败。该问题可能随哈希遍历顺序变化。
+最终复核发现：闭包扫描对注册表深拷贝中的相对嵌套 `$id` 进行了绝对化，但 `get_schema_validator()` 仍把原始 Schema（数据结构规则）传给校验器。动态锚点选择资源的顺序变化时，运行时可能把 `a/a.json` 相对拼接到错误基准，令后续 `child.json` 解析失败。后续代码审查又发现，直接共用注册表副本会让被引用的 `const` 字面值受到 `$id` 改写；等价方言 URI 在根校验器构造时也需要规范化；URI 别名和 `$ref` 动态锚点都必须按实际解析基址检查传递引用。
 
 ### RED：确定性复现
 
 - 为动态引用回归用例增加校验器 Schema 内容断言，要求嵌套 `$id` 为 `https://example.test/a/a.json`。修复前该断言失败，实际内容仍为相对地址 `a/a.json`。
 - 完整单测在 `PYTHONHASHSEED=0` 下复现运行时错误 `Unresolvable: child.json`；其他哈希种子有时通过，确认原测试未固定导致错误的运行时 Schema 状态。
+- 初始动态基址回归命令：`PYTHONHASHSEED=0 PYTHONPATH=/private/tmp/bugmaster-final-verification-deps PYTHONDONTWRITEBYTECODE=1 python3.12 -m unittest discover -s tests/unit -p test_schema_registry.py -k dynamic_reference_uses_resolved_dynamic_scope_base_uri -v`；修复前 FAIL，运行时 `$id` 为 `a/a.json`。
+- 等价根/嵌套方言回归在提交 `f7b816f` 的代码上失败：`UnknownDialect: HTTPS://JSON-SCHEMA.ORG:443/draft/2020-12/schema`。执行命令：`PYTHONHASHSEED=0 PYTHONPATH=/private/tmp/bugmaster-final-verification-deps PYTHONDONTWRITEBYTECODE=1 python3.12 -m unittest discover -s tests/unit -p test_schema_registry.py -k equivalent_2020_dialect_is_canonicalized_for_runtime_validator -v`。
+- URI 别名下无锚点 `$dynamicRef` 的传递 `$ref` 用例在修复前以 `Unresolvable: c.json` 失败。执行命令：`PYTHONHASHSEED=0 PYTHONPATH=/private/tmp/bugmaster-final-verification-deps PYTHONDONTWRITEBYTECODE=1 python3.12 -m unittest discover -s tests/unit -p test_schema_registry.py -k dynamic_reference_without_anchor_keeps_alias_runtime_base -v`。
+- `const` 字面值回归以 `f7b816f` 的 `schema_registry.py` 临时模块运行时失败：校验器中的字面 `$id` 从 `nested.json` 被改为 `https://example.test/nested.json`。复现环境：Python 3.12.16、`jsonschema[format-nongpl]==4.26.0`、`referencing==0.37.0`；被测用例为 `test_pointer_reference_does_not_change_const_literal_schema_data`。
 
-### GREEN：共享规范化资源副本
+### GREEN：独立副本保持有效基址一致
 
-- 创建根资源时将其深拷贝内容同时保存在 Schema（数据结构规则）名称映射与本地注册表中。引用闭包注册嵌套资源时会原位规范化这份副本；`get_schema_validator()` 随后使用同一份内容，因此闭包检查和运行时动态解析使用相同的绝对基址。
+- 注册表保留独立工作副本供闭包发现；`get_schema_validator()` 使用另一份仅沿 Draft 2020-12 子规则位置规范化嵌套 `$id` 的副本。两边使用相同的有效绝对基址，注册表引用处理不会改写运行时根 Schema 中的 `const` 字面值。
+- 在构造 `Resource` 前把等价 Draft 2020-12 方言 URI 规范化成标准 URI；动态锚点只在解析结果确为对应 `$dynamicAnchor` 时按所选资源 ID 计算基址，普通资源/锚点保持解析器的精确别名基址。该规则同时适用于 `$ref` 与 `$dynamicRef`。
 - Schema 文件读入内容仍不被修改；不新增依赖、不读取 Resolver（引用解析器）私有状态，也不改变记录字段或授权边界。
 
 ### VERIFY：结果
 
 | 检查 | 命令 / 范围 | 结果 |
 |---|---|---|
-| 修复前回归 | 动态引用用例，断言嵌套 `$id` 规范化 | FAIL（预期），实际值为 `a/a.json` |
-| 定向回归 | `PYTHONHASHSEED=0..11 PYTHONPATH=/private/tmp/bugmaster-final-verification-deps PYTHONDONTWRITEBYTECODE=1 python3.12 -m unittest discover -s tests/unit -p test_schema_registry.py -k dynamic_reference_uses_resolved_dynamic_scope_base_uri -q`，逐个种子运行 | PASS，12/12 次运行 |
-| 全量单测与覆盖采集 | `COVERAGE_FILE=/private/tmp/bugmaster-develop-w1-final.coverage PYTHONPATH=/private/tmp/bugmaster-final-verification-deps PYTHONDONTWRITEBYTECODE=1 python3.12 -m coverage run --branch --source=bugmaster_core,scripts -m unittest discover -s tests/unit -q` | PASS，721/721；覆盖 JSON（数据交换格式）位于 `/private/tmp/bugmaster-develop-w1-final-coverage.json` |
-| 行 / 分支覆盖率 | 读取上述覆盖 JSON 的 `totals` | PASS，行 3525/3528（99.91%），分支 1293/1294（99.92%）；85% 单元行覆盖门槛通过 |
+| 动态锚点基址稳定性 | `for seed in 0 1 2 3 4 5 6 7 8 9 10 11; do PYTHONHASHSEED=$seed PYTHONPATH=/private/tmp/bugmaster-final-verification-deps PYTHONDONTWRITEBYTECODE=1 python3.12 -m unittest discover -s tests/unit -p test_schema_registry.py -k references_to_dynamic_anchor_use_resolved_scope_base_uri -q || exit 1; done` | PASS，12/12 个哈希种子；每次同时覆盖 `$ref` 与 `$dynamicRef` 动态锚点 |
+| 方言、URI 别名、`const` 字面值回归 | 分别以 `-k equivalent_2020_dialect_is_canonicalized_for_runtime_validator`、`-k dynamic_reference_without_anchor_keeps_alias_runtime_base`、`-k pointer_reference_does_not_change_const_literal_schema_data` 运行 Schema 注册表单测 | PASS，3/3；修复前错误分别为 `UnknownDialect`、`Unresolvable: c.json`、字面 `$id` 被改写 |
+| 全量单测与覆盖采集 | `COVERAGE_FILE=/private/tmp/bugmaster-develop-w1-final-v4.coverage PYTHONPATH=/private/tmp/bugmaster-final-verification-deps PYTHONDONTWRITEBYTECODE=1 python3.12 -m coverage run --branch --source=bugmaster_core,scripts -m unittest discover -s tests/unit -q` | PASS，724/724；覆盖 JSON（数据交换格式）位于 `/private/tmp/bugmaster-develop-w1-final-v4-coverage.json` |
+| 行 / 分支覆盖率 | 读取上述覆盖 JSON 的 `totals` | PASS，行 3549/3554（99.86%），分支 1309/1312（99.77%）；85% 单元行覆盖门槛通过 |
 | 契约 / 安全测试 | `python3.12 -m unittest discover -s tests/contracts -q`；`python3.12 -m unittest discover -s tests/security -q`，均使用固定验证依赖目录 | PASS，134/134、1/1 |
 | 目录、基准清单结构、品牌和差异格式 | `scripts/validate_catalog.py`、`scripts/validate_benchmark.py`、`scripts/check_branding.py`、`git diff --check` | PASS；仅验证基准清单结构，50 个场景未执行 |
-| 业务质量门禁 | `python3.12 scripts/quality_gate.py --mode check --coverage /private/tmp/bugmaster-develop-w1-final-coverage.json` | NO-GO（预期）：功能清单未冻结、功能执行覆盖不足、核心 Happy/Negative/Edge（成功/失败/边界）证据缺失；输出不含单元行覆盖不足，85% 行覆盖门槛已通过 |
-| 实现提交 | 动态锚点运行时基址修复 | `0995157f9c96ce7d9cf810a9e426acd39856bc22` |
+| 业务质量门禁 | `python3.12 scripts/quality_gate.py --mode check --coverage /private/tmp/bugmaster-develop-w1-final-v4-coverage.json` | NO-GO（预期）：功能清单未冻结、功能执行覆盖不足、核心 Happy/Negative/Edge（成功/失败/边界）证据缺失；输出不含单元行覆盖不足，85% 行覆盖门槛已通过 |
+| 实现提交 | 第一轮动态基址修复；最终复核修复 | `0995157f9c96ce7d9cf810a9e426acd39856bc22`；`b7500441e0843c612c713c16ce6b9f5ba839eb8b` |
 | Q15 Codex 代码与安全扫描 | 最终 PR head | 待扫描；完成后记录准确回执 |
