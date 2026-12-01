@@ -193,6 +193,77 @@ class SchemaRegistryTests(unittest.TestCase):
         with self.assertRaisesRegex(SchemaRegistryError, "schema-draft-unsupported"):
             validate_schema_registry(self.directory)
 
+    def test_embedded_2020_dialect_empty_fragment_is_accepted(self):
+        root = _schema("https://example.test/root.json")
+        embedded = _schema("https://example.test/embedded.json")
+        embedded["$schema"] += "#"
+        root["properties"]["embedded"] = embedded
+        self.write_schema("root.schema.json", root)
+
+        validate_schema_registry(self.directory)
+
+    def test_root_2020_dialect_empty_fragment_is_accepted(self):
+        schema = _schema()
+        schema["$schema"] += "#"
+        self.write_schema("alias.schema.json", schema)
+
+        validate_schema_registry(self.directory)
+
+    def test_dynamic_reference_uses_resolved_dynamic_scope_base_uri(self):
+        root = _schema("https://example.test/root.json")
+        root["properties"]["payload"] = {"$ref": "a/a.json"}
+        root["$defs"] = {
+            "recursive": {
+                "$id": "a/a.json",
+                "$dynamicAnchor": "node",
+                "type": "object",
+                "properties": {
+                    "value": {"$ref": "child.json"},
+                    "next": {"$dynamicRef": "../b/b.json#node"},
+                },
+            }
+        }
+        branch = _schema("https://example.test/b/b.json")
+        branch["$dynamicAnchor"] = "node"
+        child = _schema("https://example.test/a/child.json")
+        child["required"].append("value")
+        child["properties"]["value"] = {"const": "ok"}
+        self.write_schema("root.schema.json", root)
+        self.write_schema("branch.schema.json", branch)
+        self.write_schema("child.schema.json", child)
+
+        validator = get_schema_validator("root.schema.json", self.directory)
+
+        self.assertTrue(
+            validator.is_valid(
+                {
+                    "schemaVersion": "1.0",
+                    "payload": {
+                        "schemaVersion": "1.0",
+                        "value": {"schemaVersion": "1.0", "value": "ok"},
+                        "next": {
+                            "schemaVersion": "1.0",
+                            "value": {"schemaVersion": "1.0", "value": "ok"},
+                        },
+                    },
+                }
+            )
+        )
+        self.assertFalse(
+            validator.is_valid(
+                {
+                    "schemaVersion": "1.0",
+                    "payload": {
+                        "schemaVersion": "1.0",
+                        "next": {
+                            "schemaVersion": "1.0",
+                            "value": {"schemaVersion": "1.0", "value": "bad"},
+                        },
+                    },
+                }
+            )
+        )
+
     def test_root_schema_must_require_object_instances(self):
         schema = _schema()
         del schema["type"]

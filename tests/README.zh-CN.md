@@ -2,7 +2,7 @@
 
 English version：[README.md](README.md)。
 
-`unit`（单元测试）负责维护 `bugmaster_core/` 和 `scripts/` 中的生产 Python 代码。当前范围要求行覆盖率达到 100%；分支覆盖率单独统计和报告。
+`unit`（单元测试）负责维护 `bugmaster_core/` 和 `scripts/` 中的生产 Python 代码。当前范围要求行覆盖率至少达到 85%；分支覆盖率单独统计和报告。
 
 `functional`（功能测试）按实际运行证据计算已验证功能占批准功能清单的比例。比例必须严格大于 60%。每个核心功能都要有 Happy（成功）、Negative（失败）和 Edge（边界）场景，并提供真实执行证据。
 

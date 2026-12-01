@@ -35,6 +35,15 @@ def _has_empty_query(uri):
     return not parsed.query and "?" in uri.split("#", 1)[0]
 
 
+def _is_draft_2020_12(uri):
+    if not isinstance(uri, str) or _has_empty_query(uri):
+        return False
+    try:
+        return not urlsplit(uri).fragment and _schema_id_key(uri) == _DRAFT_2020_12
+    except ValueError:
+        return False
+
+
 def _pointer_base_uri(registry, base_uri, pointer):
     resource = registry.get_or_retrieve(base_uri).value
     tracker = _BaseUriTracker(base_uri)
@@ -69,7 +78,7 @@ def _schema_resources(resource, base_uri, root_base_is_effective=False):
     if (
         isinstance(contents, dict)
         and "$schema" in contents
-        and contents["$schema"] != _DRAFT_2020_12
+        and not _is_draft_2020_12(contents["$schema"])
     ):
         raise SchemaRegistryError("schema-draft-unsupported")
     declared_id = contents.get("$id") if isinstance(contents, dict) else None
@@ -142,7 +151,7 @@ def _load_schema_bundle(schemas_directory):
             raise SchemaRegistryError(
                 "schema-object-invalid:{}".format(schema_path.name)
             )
-        if schema.get("$schema") != _DRAFT_2020_12:
+        if not _is_draft_2020_12(schema.get("$schema")):
             raise SchemaRegistryError(
                 "schema-draft-unsupported:{}".format(schema_path.name)
             )
@@ -319,18 +328,25 @@ def _load_schema_bundle(schemas_directory):
             )
             reference_fragment = urldefrag(reference)[1]
             pointer_reference = reference_fragment.startswith("/")
+            target_resource = Resource.from_contents(
+                resolved.contents,
+                default_specification=DRAFT202012,
+            )
             if pointer_reference:
                 target_base_uri = _pointer_base_uri(
                     registry,
                     reference_uri,
                     reference_fragment,
                 )
+            elif keyword == "$dynamicRef":
+                dynamic_resource_id = target_resource.id()
+                target_base_uri = (
+                    urljoin(reference_uri, dynamic_resource_id)
+                    if dynamic_resource_id
+                    else reference_uri
+                )
             else:
                 target_base_uri = reference_uri
-            target_resource = Resource.from_contents(
-                resolved.contents,
-                default_specification=DRAFT202012,
-            )
             target_base_is_effective = (
                 target_is_registered_resource or pointer_reference
             )

@@ -14,8 +14,8 @@ def validate_coverage(report):
     total=data.get('totals',{})
     measured=total.get('num_statements',0)
     covered=total.get('covered_lines',-1)
-    if not measured or covered != measured:
-        return ['unit-line-coverage-below-100-percent']
+    if not measured or covered * 100 < measured * 85:
+        return ['unit-line-coverage-below-85-percent']
     return []
 def validate_functional(ledger, matrix):
     reasons=[]

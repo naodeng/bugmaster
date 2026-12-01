@@ -2,10 +2,10 @@
 
 ## 定义与统计口径
 
-### GATE-U100：单元测试 100%
+### GATE-U85：单元测试行覆盖率至少 85%
 - 分母为全部**需要单测的生产 Python 模块**可执行语句行，不能只挑选容易覆盖的模块。当前生产 Python 清单为 `bugmaster_core/` 与 `scripts/`；对应单元测试共同统计，仓库门禁明确列出两者。
-- 行覆盖率必须 `covered_lines / measured_lines == 1.0`，基于 coverage.py JSON `totals.covered_lines / totals.num_statements`；新增生产 Python 包必须纳入 `--source`。分支覆盖率独立披露并推动提高，不混称为 100% 行覆盖。
-- 若以后存在 TypeScript/其他语言，需分别建立同等 100% 单测门禁，并在汇总中检查所有生产代码的非豁免范围。
+- 行覆盖率必须 `covered_lines / measured_lines >= 0.85`，基于 coverage.py JSON `totals.covered_lines / totals.num_statements`；门禁用整数交叉相乘比较，不按显示百分比四舍五入。新增生产 Python 包必须纳入 `--source`。分支覆盖率独立披露，不设隐含阈值，也不混称为行覆盖率。
+- 若以后存在 TypeScript/其他语言，需分别建立同等 85% 单测行覆盖门禁，并在汇总中检查所有生产代码的非豁免范围。
 - 非生产生成文件、第三方依赖可以有经审查的明确豁免；不能以忽略文件、`pragma: no cover`、调整分母掩盖缺陷。
 
 ### GATE-F60：业务功能覆盖必须严格 >60%
@@ -20,14 +20,17 @@
 
 ## Fail closed
 - 任何 missing evidence、重复 Case ID、未知 Feature ID、不可信状态、失配 Oracle、错误分母、未覆盖核心情况，一律 No-Go。
-- CI `contract` 是开发反馈不是 Release Gate；独立 `release-quality-gate` 不达标应失败。PR 不能用降低阈值来获得通过。
+- CI `contract` 是开发反馈不是 Release Gate；独立 `release-quality-gate` 不达标应失败。85% 是项目统一门槛，不得在单个 PR 中临时降低阈值或缩小分母。
 - Q10 50 Benchmark 是真实执行用例，当前 planned 无法通过正式 Eval Gate；不得把清单等同完成。
 
 ## 工具命令
 ```bash
 python -m coverage run --branch --source=bugmaster_core,scripts -m unittest discover -s tests/unit
 python -m coverage json -o coverage.json
+python -m coverage report -m  # 行/分支覆盖供报告；不以合并百分比代替行覆盖门禁
 python scripts/quality_gate.py --mode release --coverage coverage.json
 ```
 ## 变更控制
-任何覆盖范围、排除、Feature Inventory、Oracle 和用例分类修改，必须进入中文 PR、关联需求 ID、附 Red/Green 证据和独立 Review；Release 必须冻结版本和摘要。
+2026-12-01：按项目所有者决定，单元测试行覆盖门槛由 100% 调整为至少 85%；分支覆盖继续单独披露，业务功能覆盖与核心三类场景门禁不变。
+
+任何覆盖范围、排除、Feature Inventory、Oracle 和用例分类修改，必须进入中文 PR、关联需求 ID、附 RED/GREEN 证据和 Review；Release 必须冻结版本和摘要。

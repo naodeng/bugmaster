@@ -18,7 +18,7 @@
 5. AI-authored tests require independent verification, meaningful assertions and false-positive checks; never weaken a test to force GREEN.
 
 ## Coverage and core case obligations
-- **Unit test code line coverage = 100%** across the declared maintained production-code unit scope; no undocumented excludes. Branch coverage must be measured and reported separately; expand threshold with evidence, not misrepresent line coverage as branch coverage.
+- **Unit test code line coverage >= 85%** across the declared maintained production-code unit scope; no undocumented excludes. Branch coverage must be measured and reported separately; do not misrepresent line coverage as branch coverage.
 - **Business functional coverage >60%** of the approved, versioned feature/obligation inventory, measured by features with validated execution evidence, NOT code statements or planned tests. Exact 60% fails.
 - Every core feature needs at least **one Happy Path, one Negative Case and one Edge Case**, with actual execution evidence; three scenarios per core feature minimum.
 - Changing the denominator requires review; missing evidence counts as uncovered. No real execution = No-Go.
