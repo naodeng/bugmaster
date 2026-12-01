@@ -209,7 +209,32 @@ class SchemaRegistryTests(unittest.TestCase):
 
         validate_schema_registry(self.directory)
 
-    def test_dynamic_reference_uses_resolved_dynamic_scope_base_uri(self):
+    def test_equivalent_2020_dialect_is_canonicalized_for_runtime_validator(self):
+        schema = _schema("https://example.test/root.json")
+        dialect_alias = "HTTPS://JSON-SCHEMA.ORG:443/draft/2020-12/schema"
+        schema["$schema"] = dialect_alias
+        schema["properties"]["nested"] = {
+            "$schema": dialect_alias,
+            "$id": "https://example.test/nested.json",
+            "type": "string",
+        }
+        self.write_schema("root.schema.json", schema)
+
+        validator = get_schema_validator("root.schema.json", self.directory)
+
+        self.assertEqual(
+            validator.schema["$schema"],
+            "https://json-schema.org/draft/2020-12/schema",
+        )
+        self.assertEqual(
+            validator.schema["properties"]["nested"]["$schema"],
+            "https://json-schema.org/draft/2020-12/schema",
+        )
+        self.assertTrue(
+            validator.is_valid({"schemaVersion": "1.0", "nested": "ok"})
+        )
+
+    def test_references_to_dynamic_anchor_use_resolved_scope_base_uri(self):
         root = _schema("https://example.test/root.json")
         root["properties"]["payload"] = {"$ref": "a/a.json"}
         root["$defs"] = {
@@ -219,7 +244,6 @@ class SchemaRegistryTests(unittest.TestCase):
                 "type": "object",
                 "properties": {
                     "value": {"$ref": "child.json"},
-                    "next": {"$dynamicRef": "../b/b.json#node"},
                 },
             }
         }
@@ -232,23 +256,67 @@ class SchemaRegistryTests(unittest.TestCase):
         self.write_schema("branch.schema.json", branch)
         self.write_schema("child.schema.json", child)
 
+        valid_instance = {
+            "schemaVersion": "1.0",
+            "payload": {
+                "schemaVersion": "1.0",
+                "value": {"schemaVersion": "1.0", "value": "ok"},
+                "next": {
+                    "schemaVersion": "1.0",
+                    "value": {"schemaVersion": "1.0", "value": "ok"},
+                },
+            },
+        }
+        invalid_instance = {
+            "schemaVersion": "1.0",
+            "payload": {
+                "schemaVersion": "1.0",
+                "next": {
+                    "schemaVersion": "1.0",
+                    "value": {"schemaVersion": "1.0", "value": "bad"},
+                },
+            },
+        }
+        for keyword in ("$ref", "$dynamicRef"):
+            with self.subTest(keyword=keyword):
+                root["$defs"]["recursive"]["properties"]["next"] = {
+                    keyword: "../b/b.json#node"
+                }
+                self.write_schema("root.schema.json", root)
+                validator = get_schema_validator("root.schema.json", self.directory)
+
+                self.assertEqual(
+                    validator.schema["$defs"]["recursive"]["$id"],
+                    "https://example.test/a/a.json",
+                )
+                self.assertTrue(validator.is_valid(valid_instance))
+                self.assertFalse(validator.is_valid(invalid_instance))
+
+    def test_dynamic_reference_without_anchor_keeps_alias_runtime_base(self):
+        root = _schema("https://example.test/a.json")
+        root["required"].append("branch")
+        root["properties"]["branch"] = {
+            "$dynamicRef": "HTTPS://EXAMPLE.TEST:443/b.json"
+        }
+        branch = _schema("https://example.test/b.json")
+        branch["required"].append("child")
+        branch["properties"]["child"] = {"$ref": "c.json"}
+        child = _schema("https://example.test/c.json")
+        child["required"].append("value")
+        child["properties"]["value"] = {"const": "ok"}
+        self.write_schema("root.schema.json", root)
+        self.write_schema("branch.schema.json", branch)
+        self.write_schema("child.schema.json", child)
+
         validator = get_schema_validator("root.schema.json", self.directory)
 
-        self.assertEqual(
-            validator.schema["$defs"]["recursive"]["$id"],
-            "https://example.test/a/a.json",
-        )
         self.assertTrue(
             validator.is_valid(
                 {
                     "schemaVersion": "1.0",
-                    "payload": {
+                    "branch": {
                         "schemaVersion": "1.0",
-                        "value": {"schemaVersion": "1.0", "value": "ok"},
-                        "next": {
-                            "schemaVersion": "1.0",
-                            "value": {"schemaVersion": "1.0", "value": "ok"},
-                        },
+                        "child": {"schemaVersion": "1.0", "value": "ok"},
                     },
                 }
             )
@@ -257,12 +325,9 @@ class SchemaRegistryTests(unittest.TestCase):
             validator.is_valid(
                 {
                     "schemaVersion": "1.0",
-                    "payload": {
+                    "branch": {
                         "schemaVersion": "1.0",
-                        "next": {
-                            "schemaVersion": "1.0",
-                            "value": {"schemaVersion": "1.0", "value": "bad"},
-                        },
+                        "child": {"schemaVersion": "1.0", "value": "bad"},
                     },
                 }
             )
@@ -306,6 +371,36 @@ class SchemaRegistryTests(unittest.TestCase):
         validator = get_schema_validator("data-value.schema.json", self.directory)
 
         self.assertTrue(validator.is_valid({"schemaVersion": "1.0"}))
+
+    def test_pointer_reference_does_not_change_const_literal_schema_data(self):
+        literal_schema = {
+            "properties": {
+                "child": {"$id": "nested.json", "type": "string"}
+            }
+        }
+        root = _schema("https://example.test/root.json")
+        root["$defs"] = {"literal": {"const": literal_schema}}
+        root["properties"]["literal"] = {"$ref": "#/$defs/literal"}
+        root["properties"]["referenced"] = {
+            "$ref": "#/$defs/literal/const"
+        }
+        self.write_schema("root.schema.json", root)
+
+        validator = get_schema_validator("root.schema.json", self.directory)
+
+        self.assertEqual(
+            validator.schema["$defs"]["literal"]["const"]["properties"]["child"]["$id"],
+            "nested.json",
+        )
+        self.assertTrue(
+            validator.is_valid(
+                {
+                    "schemaVersion": "1.0",
+                    "literal": literal_schema,
+                    "referenced": {"child": "ok"},
+                }
+            )
+        )
 
     def test_nested_schema_id_resolves_its_relative_references(self):
         root = _schema("https://example.test/root.json")

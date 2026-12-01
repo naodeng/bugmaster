@@ -44,6 +44,34 @@ def _is_draft_2020_12(uri):
         return False
 
 
+def _normalize_schema_dialects(schema, specification):
+    if not isinstance(schema, dict):
+        return
+    if "$schema" in schema:
+        if not _is_draft_2020_12(schema["$schema"]):
+            raise SchemaRegistryError("schema-draft-unsupported")
+        schema["$schema"] = _DRAFT_2020_12
+    for subschema in specification.subresources_of(schema):
+        _normalize_schema_dialects(subschema, specification)
+
+
+def _normalize_runtime_schema_ids(schema, base_uri, specification):
+    if not isinstance(schema, dict):
+        return
+    for subschema in specification.subresources_of(schema):
+        if not isinstance(subschema, dict):
+            continue
+        declared_id = subschema.get("$id")
+        effective_uri = (
+            urljoin(base_uri, declared_id)
+            if isinstance(declared_id, str)
+            else base_uri
+        )
+        if isinstance(declared_id, str):
+            subschema["$id"] = effective_uri
+        _normalize_runtime_schema_ids(subschema, effective_uri, specification)
+
+
 def _pointer_base_uri(registry, base_uri, pointer):
     resource = registry.get_or_retrieve(base_uri).value
     tracker = _BaseUriTracker(base_uri)
@@ -213,17 +241,17 @@ def _load_schema_bundle(schemas_directory):
                 "schema-root-type-invalid:{}".format(schema_path.name)
             )
 
+        _normalize_schema_dialects(schema, DRAFT202012)
         schemas[schema_path.name] = schema
         schema_ids.add(schema_id_key)
 
     registry = Registry()
     root_resources = {}
-    for schema_name, schema in list(schemas.items()):
+    for schema in schemas.values():
         try:
             resource = Resource.from_contents(deepcopy(schema))
             registry = registry.with_resource(schema["$id"], resource)
             root_resources[schema["$id"]] = resource
-            schemas[schema_name] = resource.contents
         except (ValueError, TypeError) as error:
             raise SchemaRegistryError("schema-resource-invalid") from error
 
@@ -329,6 +357,7 @@ def _load_schema_bundle(schemas_directory):
             )
             reference_fragment = urldefrag(reference)[1]
             pointer_reference = reference_fragment.startswith("/")
+            _normalize_schema_dialects(resolved.contents, DRAFT202012)
             target_resource = Resource.from_contents(
                 resolved.contents,
                 default_specification=DRAFT202012,
@@ -339,7 +368,11 @@ def _load_schema_bundle(schemas_directory):
                     reference_uri,
                     reference_fragment,
                 )
-            elif keyword == "$dynamicRef":
+            elif (
+                reference_fragment
+                and isinstance(resolved.contents, dict)
+                and resolved.contents.get("$dynamicAnchor") == reference_fragment
+            ):
                 dynamic_resource_id = target_resource.id()
                 target_base_uri = (
                     urljoin(reference_uri, dynamic_resource_id)
@@ -365,7 +398,17 @@ def _load_schema_bundle(schemas_directory):
                 )
             )
 
-    return schemas, registry
+    runtime_schemas = {}
+    for schema_name, schema in schemas.items():
+        runtime_schema = deepcopy(schema)
+        _normalize_runtime_schema_ids(
+            runtime_schema,
+            runtime_schema["$id"],
+            DRAFT202012,
+        )
+        runtime_schemas[schema_name] = runtime_schema
+
+    return runtime_schemas, registry
 
 
 def _default_schema_bundle():
