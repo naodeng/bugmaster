@@ -306,6 +306,7 @@ def _load_schema_bundle(schemas_directory):
         pending_resources.extend(_schema_resources(root_resource, ""))
 
     visited_resources = set()
+    pointer_target_resources = {}
     while pending_resources:
         resource, effective_uri = pending_resources.pop()
         visit_key = (id(resource.contents), effective_uri)
@@ -357,18 +358,34 @@ def _load_schema_bundle(schemas_directory):
             )
             reference_fragment = urldefrag(reference)[1]
             pointer_reference = reference_fragment.startswith("/")
-            _normalize_schema_dialects(resolved.contents, DRAFT202012)
-            target_resource = Resource.from_contents(
-                resolved.contents,
-                default_specification=DRAFT202012,
-            )
+            target_resource = None
             if pointer_reference:
                 target_base_uri = _pointer_base_uri(
                     registry,
                     reference_uri,
                     reference_fragment,
                 )
-            elif (
+                target_cache_key = (resolved_contents_id, target_base_uri)
+                if not target_is_registered_resource:
+                    target_resource = pointer_target_resources.get(
+                        target_cache_key
+                    )
+
+            if target_resource is None:
+                target_contents = (
+                    deepcopy(resolved.contents)
+                    if pointer_reference and not target_is_registered_resource
+                    else resolved.contents
+                )
+                _normalize_schema_dialects(target_contents, DRAFT202012)
+                target_resource = Resource.from_contents(
+                    target_contents,
+                    default_specification=DRAFT202012,
+                )
+                if pointer_reference and not target_is_registered_resource:
+                    pointer_target_resources[target_cache_key] = target_resource
+
+            if not pointer_reference and (
                 reference_fragment
                 and isinstance(resolved.contents, dict)
                 and resolved.contents.get("$dynamicAnchor") == reference_fragment
@@ -379,7 +396,7 @@ def _load_schema_bundle(schemas_directory):
                     if dynamic_resource_id
                     else reference_uri
                 )
-            else:
+            elif not pointer_reference:
                 target_base_uri = reference_uri
             target_base_is_effective = (
                 target_is_registered_resource or pointer_reference

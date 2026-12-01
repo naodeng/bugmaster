@@ -329,4 +329,39 @@ PR #21 最终 head `858d6058cc4fcb22dd26e7348739cfec31afddba` 与合并提交 `b
 | 目录、基准清单结构、品牌和差异格式 | `scripts/validate_catalog.py`、`scripts/validate_benchmark.py`、`scripts/check_branding.py`、`git diff --check` | PASS；仅验证基准清单结构，50 个场景未执行 |
 | 业务质量门禁 | `python3.12 scripts/quality_gate.py --mode check --coverage /private/tmp/bugmaster-develop-w1-final-v4-coverage.json` | NO-GO（预期）：功能清单未冻结、功能执行覆盖不足、核心 Happy/Negative/Edge（成功/失败/边界）证据缺失；输出不含单元行覆盖不足，85% 行覆盖门槛已通过 |
 | 实现提交 | 第一轮动态基址修复；最终复核修复 | `0995157f9c96ce7d9cf810a9e426acd39856bc22`；`b7500441e0843c612c713c16ce6b9f5ba839eb8b` |
-| Q15 Codex 代码与安全扫描 | 最终 PR head | 待扫描；完成后记录准确回执 |
+| Q15 Codex 代码与安全扫描 | 最终 PR head | 精确提交 SHA、扫描结果与回执记录在本切片 PR 说明中；扫描完成前不开放 PR |
+
+## 跨文件指针引用与字面值隔离修复（2026-12-01）
+
+最终 Q15 代码与聚焦安全复核在提交 `1abaa591446d0fb59ec35abcd08d27017b2153e8` 上发现同一问题：跨文件引用通过 JSON Pointer（JSON 指针）指向另一份 Schema（数据结构规则）`const` 中的对象时，`resolved.contents` 与注册表中的字面值是同一对象。若其中 `$schema` 写成等价但非标准拼写，闭包扫描的方言规范化会就地改写该对象，导致运行时 `const` 拒绝原值。修复保持局部；不改变引用授权或网络解析边界。
+
+### RED：固定跨文件回归
+
+- 新增 `test_cross_schema_pointer_reference_does_not_change_const_dialect_literal`：根 Schema 通过 `$ref` 引用子 Schema；子 Schema 的 `const` 保存等价方言 URI 字面对象，并以两个 JSON Pointer 分别校验字面对象及把该对象当作 Schema 的引用目标。
+- 修复前执行 `PYTHONPATH=/private/tmp/bugmaster-final-verification-deps PYTHONDONTWRITEBYTECODE=1 python3.12 -m unittest discover -s tests/unit -p test_schema_registry.py -k cross_schema_pointer_reference_does_not_change_const_dialect_literal -v`，失败：`AssertionError: False is not true`。复现环境为 macOS、Python 3.12.16、`jsonschema[format-nongpl]==4.26.0`、`referencing==0.37.0`。
+
+### GREEN：隔离指针目标副本
+
+- 非已注册资源的 JSON Pointer 目标先深拷贝，再做 Draft 2020-12 方言规范化；闭包扫描不会改写注册表中供运行时 `const` 校验使用的字面数据。
+- 按原目标对象身份和解析得到的有效 URI 基准缓存该指针资源副本，避免递归指针每次产生新对象，破坏闭包扫描的终止性。已注册资源继续复用既有副本。
+
+### REFACTOR：保留递归闭包语义
+
+- 方言规范化仍只沿 JSON Schema 子规则位置遍历；缓存只覆盖非已注册的指针目标，不改变普通 URI、动态锚点或别名解析。
+- 定向注册表套件包含递归引用终止回归，确认隔离副本不会造成无限闭包扫描；没有新增依赖或对外接口。
+
+### VERIFY：修复后结果
+
+| 检查 | 命令 / 范围 | 结果 |
+|---|---|---|
+| 新增指针字面值回归 | `PYTHONPATH=/private/tmp/bugmaster-final-verification-deps PYTHONDONTWRITEBYTECODE=1 python3.12 -m unittest discover -s tests/unit -p test_schema_registry.py -k cross_schema_pointer_reference_does_not_change_const_dialect_literal -v` | PASS，1/1；修复前失败 |
+| Schema 注册表定向单测 | `PYTHONPATH=/private/tmp/bugmaster-final-verification-deps PYTHONDONTWRITEBYTECODE=1 python3.12 -m unittest discover -s tests/unit -p test_schema_registry.py -q` | PASS，54/54，含递归引用闭包终止回归 |
+| 全量单测与覆盖采集 | `COVERAGE_FILE=/private/tmp/bugmaster-w1-fix.coverage PYTHONPATH=/private/tmp/bugmaster-final-verification-deps PYTHONDONTWRITEBYTECODE=1 python3.12 -m coverage run --branch --source=bugmaster_core,scripts -m unittest discover -s tests/unit -q` | PASS，725/725 |
+| 行 / 分支覆盖率 | `COVERAGE_FILE=/private/tmp/bugmaster-w1-fix.coverage PYTHONPATH=/private/tmp/bugmaster-final-verification-deps PYTHONDONTWRITEBYTECODE=1 python3.12 -m coverage json -o /private/tmp/bugmaster-w1-fix-coverage.json`；读取 JSON `totals` | PASS，行 3559/3564（99.86%），分支 1317/1320（99.77%）；行覆盖门槛为至少 85% |
+| 契约 / 安全测试 | `PYTHONPATH=/private/tmp/bugmaster-final-verification-deps PYTHONDONTWRITEBYTECODE=1 python3.12 -m unittest discover -s tests/contracts -q`；`PYTHONPATH=/private/tmp/bugmaster-final-verification-deps PYTHONDONTWRITEBYTECODE=1 python3.12 -m unittest discover -s tests/security -q` | PASS，134/134、1/1 |
+| 目录、基准清单结构与品牌 | `PYTHONPATH=/private/tmp/bugmaster-final-verification-deps PYTHONDONTWRITEBYTECODE=1 python3.12 scripts/validate_catalog.py`；`PYTHONPATH=/private/tmp/bugmaster-final-verification-deps PYTHONDONTWRITEBYTECODE=1 python3.12 scripts/validate_benchmark.py`；`PYTHONPATH=/private/tmp/bugmaster-final-verification-deps PYTHONDONTWRITEBYTECODE=1 python3.12 scripts/check_branding.py` | PASS；仅检查 50 个基准场景清单结构，没有执行场景 |
+| 业务质量门禁 | `PYTHONPATH=/private/tmp/bugmaster-final-verification-deps PYTHONDONTWRITEBYTECODE=1 python3.12 scripts/quality_gate.py --mode check --coverage /private/tmp/bugmaster-w1-fix-coverage.json` | NO-GO（预期）：功能清单未冻结、实测功能覆盖不足、核心成功/失败/边界证据缺失；没有单元行覆盖不足原因 |
+| 差异格式 | `git diff --check` | PASS |
+| Q15 Codex 代码 / 聚焦安全扫描 | 最终 PR head | 扫描结果和精确提交 SHA 记录在 PR 说明后再开放 PR；Codex 审查不是独立真人安全审查 |
+
+完整产品仍为 Release No-Go；50 个基准场景尚未执行。

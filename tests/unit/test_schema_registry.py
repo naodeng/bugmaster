@@ -402,6 +402,40 @@ class SchemaRegistryTests(unittest.TestCase):
             )
         )
 
+    def test_cross_schema_pointer_reference_does_not_change_const_dialect_literal(self):
+        literal_schema = {
+            "$schema": "HTTPS://JSON-SCHEMA.ORG:443/draft/2020-12/schema",
+            "type": "object",
+        }
+        root = _schema("https://example.test/root.json")
+        child = _schema("https://example.test/child.json")
+        root["properties"]["entry"] = {"$ref": "child.json"}
+        child["$defs"] = {"literal": {"const": literal_schema}}
+        child["properties"]["literal"] = {"$ref": "#/$defs/literal"}
+        child["properties"]["referenced"] = {
+            "$ref": "#/$defs/literal/const"
+        }
+        self.write_schema("root.schema.json", root)
+        self.write_schema("child.schema.json", child)
+
+        validator = get_schema_validator("root.schema.json", self.directory)
+
+        instance = {
+            "schemaVersion": "1.0",
+            "entry": {
+                "schemaVersion": "1.0",
+                "literal": literal_schema,
+                "referenced": {},
+            },
+        }
+        self.assertTrue(validator.is_valid(instance))
+
+        instance["entry"]["literal"] = {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+        }
+        self.assertFalse(validator.is_valid(instance))
+
     def test_nested_schema_id_resolves_its_relative_references(self):
         root = _schema("https://example.test/root.json")
         nested = {
