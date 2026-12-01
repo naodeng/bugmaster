@@ -213,3 +213,27 @@ PR #21 的 Codex Review（代码审查）在提交 `7176b34` 上指出两处 P2 
 - Windows Python 3.12 以下没有 `Path.is_junction()`（路径目录联接检测）接口；实现会失败关闭，因此该环境无法构建 Skill 包。POSIX 路径中的字面反斜杠在 Windows 上不能保证往返还原；仓库内未发现依赖这类路径的消费者。
 - Linux 挂载信息解析由单元测试夹具覆盖；本机是 macOS，未在真实 Linux 环境验证 `/proc/self/mountinfo` 集成路径。macOS 构建不枚举原生挂载点；若未来需要在可被不可信嵌套挂载影响的环境构建，应补充该平台的边界验证。
 - 50 个基准场景未执行；本地静态检查、远端 CI、真实基准执行和发布批准分别记录，不相互替代。
+
+## PR #21：Linux 覆盖率修复与远端门禁复验（2026-12-01）
+
+最终代码与测试头提交：`eefbc8b5d509de47b431e9e374c1c22c9dd1b040`。上一轮 GitHub Actions（GitHub 自动化工作流）第 143 次运行通过了测试和覆盖率采集，但在覆盖率断言处失败：Linux runner（Linux 执行环境）未执行 `_linux_mount_points()` 的非 Linux 返回分支，缺失行为行 `scripts/build_standalone.py:43`。macOS 本机已执行该分支，因此本机覆盖率为 100%，而 Linux 单独采集时为 99%。
+
+### 修复与验证
+
+- 只新增 `test_linux_mount_point_scan_skips_non_linux_platforms`，通过模拟 `sys.platform="darwin"` 覆盖既有非 Linux 分支；生产代码未修改。
+- 新用例单独运行：PASS（通过），1/1；全量单测与覆盖采集：PASS（通过），713 项均通过；覆盖率 JSON（数据交换格式）文件位于 `/private/tmp/bugmaster-pr21-platform-coverage.json`。
+- 本机结果：3510/3510 代码语句、1286/1286 分支，覆盖率均为 100%；无遗漏行、无部分覆盖分支。
+- Codex Code Review（Codex 代码审查）检查该单测改动：无可执行问题；该 4 行测试差异不改变生产行为。`git diff --check` 通过。
+
+### GitHub Actions（GitHub 自动化工作流）第 144 次运行
+
+| 检查 | 结果 |
+|---|---|
+| 环境 | Ubuntu 26.04、Python 3.12.16 |
+| 全量单测 | PASS（通过），713 项，其中 4 项按条件跳过；覆盖采集阶段也执行 713 项 |
+| 契约 / 安全测试 | PASS（通过），134/134、1/1 |
+| 行 / 分支覆盖率 | PASS（通过），3510/3510 语句、1286/1286 分支，均 100%；显式 100% 行覆盖断言通过 |
+| 目录、基准清单结构、品牌检查 | PASS（通过）；仅验证基准清单结构，50 个基准场景未执行 |
+| 工作流结论 | PASS（通过），运行 ID：`46581134834`；PR 头 `eefbc8b5d509de47b431e9e374c1c22c9dd1b040` |
+
+该 CI（持续集成）runner（执行环境）实际运行技能包构建测试并读取 `/proc/self/mountinfo`；嵌套挂载点拒绝行为仍由模拟挂载点的单元测试覆盖，没有在 runner 上创建真实嵌套挂载。Q15 Codex 安全扫描的生产代码范围与提交 `2b73655` 一致；`eefbc8b` 只增加跨平台覆盖单测，代码审查无发现。PR 仍开放，由项目负责人最终确认并手动合并。
