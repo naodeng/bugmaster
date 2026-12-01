@@ -1,5 +1,7 @@
+import hashlib
 import io
 import json
+import os
 import re
 import runpy
 import sys
@@ -35,6 +37,15 @@ class ScriptToolsTests(unittest.TestCase):
         )
         return skill
 
+    @staticmethod
+    def _add_file_to_standalone_manifest(package, relative_path, content):
+        file_path = package / relative_path
+        file_path.write_text(content, encoding="utf-8")
+        manifest_path = package / "manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["files"][relative_path] = hashlib.sha256(content.encode("utf-8")).hexdigest()
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
     def test_standalone_builder_rejects_unknown_skills_and_missing_patterns(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)
@@ -65,12 +76,160 @@ class ScriptToolsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary_directory:
             output = Path(temporary_directory) / "package"
             build("discover-api-idempotency-defects", output)
-            (output / "stale.txt").write_text("stale", encoding="utf-8")
+            self._add_file_to_standalone_manifest(output, "stale.txt", "stale")
 
             package = build("discover-api-idempotency-defects", output)
 
             self.assertFalse((package / "stale.txt").exists())
             self.assertTrue((package / "manifest.json").is_file())
+
+    def test_standalone_builder_rebuilds_packages_with_empty_directories(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory) / "repository"
+            skill = self._create_minimal_standalone_repository(root)
+            (skill / "empty").mkdir()
+            output = Path(temporary_directory) / "package"
+
+            with patch.object(build_standalone, "ROOT", root):
+                build("sample", output)
+                legacy_manifest_path = output / "manifest.json"
+                legacy_manifest = json.loads(legacy_manifest_path.read_text(encoding="utf-8"))
+                del legacy_manifest["directories"]
+                del legacy_manifest["pathFormat"]
+                legacy_manifest_path.write_text(json.dumps(legacy_manifest), encoding="utf-8")
+                build("sample", output)
+
+            manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["directories"], ["empty"])
+
+    def test_standalone_builder_rebuilds_packages_with_foreign_path_separators(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory) / "repository"
+            skill = self._create_minimal_standalone_repository(root)
+            (skill / "nested").mkdir()
+            (skill / "nested" / "item.txt").write_text("item", encoding="utf-8")
+            output = Path(temporary_directory) / "package"
+
+            with patch.object(build_standalone, "ROOT", root):
+                build("sample", output)
+                manifest_path = output / "manifest.json"
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                del manifest["pathFormat"]
+                manifest["files"] = {
+                    name.replace("/", "\\"): digest
+                    for name, digest in manifest["files"].items()
+                }
+                manifest["directories"] = [
+                    name.replace("/", "\\") for name in manifest["directories"]
+                ]
+                manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+                build("sample", output)
+
+            rebuilt_manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
+            self.assertIn("nested/item.txt", rebuilt_manifest["files"])
+            self.assertEqual(rebuilt_manifest["directories"], ["nested"])
+
+    def test_standalone_builder_rebuilds_packages_with_literal_backslashes(self):
+        if os.name == "nt":
+            self.skipTest("Windows reserves backslashes as path separators")
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory) / "repository"
+            skill = self._create_minimal_standalone_repository(root)
+            (skill / "literal\\name.txt").write_text("item", encoding="utf-8")
+            output = Path(temporary_directory) / "package"
+
+            with patch.object(build_standalone, "ROOT", root):
+                build("sample", output)
+                manifest_path = output / "manifest.json"
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                del manifest["pathFormat"]
+                manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+                build("sample", output)
+
+            manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["pathFormat"], "posix-v1")
+            self.assertIn("literal\\name.txt", manifest["files"])
+
+    def test_standalone_builder_rejects_unknown_manifest_path_formats(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory) / "repository"
+            self._create_minimal_standalone_repository(root)
+            output = Path(temporary_directory) / "package"
+            with patch.object(build_standalone, "ROOT", root):
+                build("sample", output)
+            manifest_path = output / "manifest.json"
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest["pathFormat"] = "future-format"
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+            with patch.object(build_standalone, "ROOT", root):
+                with self.assertRaisesRegex(ValueError, "unsafe-output-path"):
+                    build("sample", output)
+
+    def test_standalone_builder_rejects_ambiguous_normalized_file_paths(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory) / "repository"
+            skill = self._create_minimal_standalone_repository(root)
+            (skill / "nested").mkdir()
+            (skill / "nested" / "item.txt").write_text("item", encoding="utf-8")
+            output = Path(temporary_directory) / "package"
+
+            with patch.object(build_standalone, "ROOT", root):
+                build("sample", output)
+            manifest_path = output / "manifest.json"
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            del manifest["pathFormat"]
+            manifest["files"]["nested\\item.txt"] = manifest["files"]["nested/item.txt"]
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+            with patch.object(build_standalone, "ROOT", root):
+                with self.assertRaisesRegex(ValueError, "unsafe-output-path"):
+                    build("sample", output)
+
+            self.assertTrue((output / "nested" / "item.txt").is_file())
+
+    def test_standalone_builder_rejects_unowned_legacy_empty_directories(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory) / "repository"
+            self._create_minimal_standalone_repository(root)
+            output = Path(temporary_directory) / "package"
+            with patch.object(build_standalone, "ROOT", root):
+                build("sample", output)
+            manifest_path = output / "manifest.json"
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            del manifest["directories"]
+            del manifest["pathFormat"]
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            untracked_directory = output / "user-data"
+            untracked_directory.mkdir()
+
+            with patch.object(build_standalone, "ROOT", root):
+                with self.assertRaisesRegex(ValueError, "unsafe-output-path"):
+                    build("sample", output)
+
+            self.assertTrue(untracked_directory.is_dir())
+
+    def test_standalone_builder_reserves_the_generated_root_manifest(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory) / "repository"
+            skill = self._create_minimal_standalone_repository(root)
+            (skill / "manifest.json").write_text("source manifest", encoding="utf-8")
+            output = Path(temporary_directory) / "package"
+
+            with patch.object(build_standalone, "ROOT", root):
+                build("sample", output)
+                manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
+                self.assertNotIn("manifest.json", manifest["files"])
+                build("sample", output)
+                legacy_manifest_path = output / "manifest.json"
+                legacy_manifest = json.loads(legacy_manifest_path.read_text(encoding="utf-8"))
+                del legacy_manifest["directories"]
+                del legacy_manifest["pathFormat"]
+                legacy_manifest["files"]["manifest.json"] = hashlib.sha256(
+                    b"source manifest"
+                ).hexdigest()
+                legacy_manifest_path.write_text(json.dumps(legacy_manifest), encoding="utf-8")
+                build("sample", output)
 
     def test_standalone_builder_preserves_unmanaged_existing_output(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -80,12 +239,291 @@ class ScriptToolsTests(unittest.TestCase):
             output = base / "user-data"
             output.mkdir()
             (output / "keep.txt").write_text("user data", encoding="utf-8")
+            (output / "manifest.json").write_text(
+                json.dumps({"skill": "sample", "patterns": [], "files": {}}),
+                encoding="utf-8",
+            )
 
             with patch.object(build_standalone, "ROOT", root):
                 with self.assertRaisesRegex(ValueError, "unsafe-output-path"):
                     build("sample", output)
 
             self.assertEqual((output / "keep.txt").read_text(), "user data")
+
+    def test_standalone_builder_rejects_corrupt_or_unowned_manifests(self):
+        invalid_manifests = (
+            "not-json",
+            json.dumps({"skill": "another-skill", "patterns": [], "files": {}}),
+            json.dumps([]),
+            json.dumps({"skill": "sample", "patterns": [], "files": []}),
+            json.dumps({"skill": "sample", "pathFormat": "future-format", "files": {}}),
+        )
+        for manifest_content in invalid_manifests:
+            with self.subTest(manifest=manifest_content), tempfile.TemporaryDirectory() as temporary_directory:
+                root = Path(temporary_directory) / "repository"
+                self._create_minimal_standalone_repository(root)
+                output = Path(temporary_directory) / "existing-package"
+                output.mkdir()
+                (output / "manifest.json").write_text(manifest_content, encoding="utf-8")
+                (output / "keep.txt").write_text("user data", encoding="utf-8")
+
+                with patch.object(build_standalone, "ROOT", root):
+                    with self.assertRaisesRegex(ValueError, "unsafe-output-path"):
+                        build("sample", output)
+
+                self.assertEqual((output / "keep.txt").read_text(), "user data")
+
+    def test_standalone_builder_rejects_malformed_directory_manifests(self):
+        for directory_value in (None, "empty", [1]):
+            with self.subTest(directories=directory_value), tempfile.TemporaryDirectory() as temporary_directory:
+                root = Path(temporary_directory) / "repository"
+                self._create_minimal_standalone_repository(root)
+                output = Path(temporary_directory) / "package"
+                with patch.object(build_standalone, "ROOT", root):
+                    build("sample", output)
+                manifest_path = output / "manifest.json"
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                manifest["directories"] = directory_value
+                manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+                untracked_directory = output / "untracked"
+                untracked_directory.mkdir()
+
+                with patch.object(build_standalone, "ROOT", root):
+                    with self.assertRaisesRegex(ValueError, "unsafe-output-path"):
+                        build("sample", output)
+
+                self.assertTrue(untracked_directory.is_dir())
+
+    def test_standalone_builder_rejects_special_files_inside_existing_packages(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            base = Path(temporary_directory)
+            root = base / "repository"
+            self._create_minimal_standalone_repository(root)
+            output = base / "package"
+            with patch.object(build_standalone, "ROOT", root):
+                build("sample", output)
+            fifo = output / "preserve.pipe"
+            os.mkfifo(fifo)
+
+            with patch.object(build_standalone, "ROOT", root):
+                with self.assertRaisesRegex(ValueError, "unsafe-output-path"):
+                    build("sample", output)
+
+            self.assertTrue(fifo.exists())
+
+    def test_standalone_builder_rejects_source_symlinks(self):
+        for source_kind in ("skill", "pattern"):
+            with self.subTest(source=source_kind), tempfile.TemporaryDirectory() as temporary_directory:
+                base = Path(temporary_directory)
+                root = base / "repository"
+                secret = base / "private.txt"
+                secret.write_text("local secret", encoding="utf-8")
+                if source_kind == "skill":
+                    skill = self._create_minimal_standalone_repository(root)
+                    (skill / "private.txt").symlink_to(secret)
+                else:
+                    skill = root / "skills" / "sample"
+                    skill.mkdir(parents=True)
+                    (skill / "SKILL.md").write_text("sample skill", encoding="utf-8")
+                    external_pattern = base / "external-pattern"
+                    external_pattern.mkdir()
+                    (external_pattern / "pattern.json").write_text(
+                        "local pattern data", encoding="utf-8"
+                    )
+                    (root / "patterns" / "taxonomy").mkdir(parents=True)
+                    (root / "patterns" / "taxonomy" / "BP-TEST").symlink_to(
+                        external_pattern, target_is_directory=True
+                    )
+                    (root / "registry").mkdir()
+                    (root / "registry" / "capabilities.json").write_text(
+                        json.dumps(
+                            {"capabilities": [{"skill": "sample", "patternIds": ["BP-TEST"]}]}
+                        ),
+                        encoding="utf-8",
+                    )
+                output = base / "package"
+
+                with patch.object(build_standalone, "ROOT", root):
+                    with self.assertRaisesRegex(ValueError, "unsafe-source-path"):
+                        build("sample", output)
+
+                self.assertFalse(output.exists())
+                self.assertEqual(secret.read_text(), "local secret")
+
+    def test_standalone_builder_rejects_source_directory_junctions(self):
+        for source_kind in ("skill", "pattern"):
+            with self.subTest(source=source_kind), tempfile.TemporaryDirectory() as temporary_directory:
+                base = Path(temporary_directory)
+                root = base / "repository"
+                if source_kind == "skill":
+                    source = self._create_minimal_standalone_repository(root)
+                else:
+                    source = root / "patterns" / "api" / "BP-API-001"
+                    source.mkdir(parents=True)
+                    (source / "pattern.json").write_text("{}", encoding="utf-8")
+                    skill = root / "skills" / "sample"
+                    skill.mkdir(parents=True)
+                    (skill / "SKILL.md").write_text("sample skill", encoding="utf-8")
+                    (root / "registry").mkdir()
+                    (root / "registry" / "capabilities.json").write_text(
+                        json.dumps(
+                            {
+                                "capabilities": [
+                                    {"skill": "sample", "patternIds": ["BP-API-001"]}
+                                ]
+                            }
+                        ),
+                        encoding="utf-8",
+                    )
+                junction = source / "external-tree"
+                junction.mkdir()
+                (junction / "private.txt").write_text("local secret", encoding="utf-8")
+                output = base / "package"
+
+                with patch.object(
+                    build_standalone,
+                    "_is_junction",
+                    side_effect=lambda path: path == junction,
+                ):
+                    with patch.object(build_standalone, "ROOT", root):
+                        with self.assertRaisesRegex(ValueError, "unsafe-source-path"):
+                            build("sample", output)
+
+                self.assertFalse(output.exists())
+
+    def test_junction_check_fails_closed_when_runtime_detection_is_missing(self):
+        candidate = Path("candidate")
+        with patch.object(Path, "is_junction", None, create=True):
+            with patch.object(build_standalone.os, "name", "nt"):
+                self.assertTrue(build_standalone._is_junction(candidate))
+            with patch.object(build_standalone.os, "name", "posix"):
+                self.assertFalse(build_standalone._is_junction(candidate))
+
+    def test_standalone_builder_rejects_source_entries_resolving_outside_root(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            base = Path(temporary_directory)
+            root = base / "repository"
+            skill = self._create_minimal_standalone_repository(root)
+            mounted_directory = skill / "external-mount"
+            mounted_directory.mkdir()
+            outside = base / "outside"
+            outside.mkdir()
+            output = base / "package"
+            original_resolve = Path.resolve
+
+            def resolve_outside_mount(path, *args, **kwargs):
+                if path == mounted_directory:
+                    return outside
+                return original_resolve(path, *args, **kwargs)
+
+            with patch.object(Path, "resolve", autospec=True, side_effect=resolve_outside_mount):
+                with patch.object(build_standalone, "ROOT", root):
+                    with self.assertRaisesRegex(ValueError, "unsafe-source-path"):
+                        build("sample", output)
+
+            self.assertFalse(output.exists())
+
+    def test_standalone_builder_rejects_nested_mountpoints(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            base = Path(temporary_directory)
+            root = base / "repository"
+            skill = self._create_minimal_standalone_repository(root)
+            mounted_directory = skill / "mounted-data"
+            mounted_directory.mkdir()
+            (mounted_directory / "private.txt").write_text("mounted data", encoding="utf-8")
+            output = base / "package"
+
+            with patch.object(
+                build_standalone,
+                "_linux_mount_points",
+                create=True,
+                return_value={mounted_directory.resolve()},
+            ):
+                with patch.object(build_standalone, "ROOT", root):
+                    with self.assertRaisesRegex(ValueError, "unsafe-source-path"):
+                        build("sample", output)
+
+            self.assertFalse(output.exists())
+
+    def test_linux_mountinfo_parser_decodes_escaped_mountpoints(self):
+        mountinfo = (
+            "36 25 0:32 / /tmp/bugmaster\\040skills\\134external rw "
+            "- tmpfs tmpfs rw\n"
+        )
+        expected = Path("/tmp/bugmaster skills\\external").resolve()
+
+        with patch.object(build_standalone.sys, "platform", "linux"):
+            with patch.object(Path, "read_text", autospec=True, return_value=mountinfo):
+                self.assertEqual(build_standalone._linux_mount_points(), {expected})
+
+    def test_linux_mountinfo_parser_rejects_malformed_records(self):
+        with self.assertRaisesRegex(ValueError, "unsafe-source-path"):
+            build_standalone._parse_linux_mountinfo("malformed")
+
+    def test_linux_mountinfo_read_failure_fails_closed(self):
+        with patch.object(build_standalone.sys, "platform", "linux"):
+            with patch.object(Path, "read_text", autospec=True, side_effect=OSError("denied")):
+                with self.assertRaisesRegex(ValueError, "unsafe-source-path"):
+                    build_standalone._linux_mount_points()
+
+    def test_mountpoint_detection_rejects_only_boundaries_inside_trusted_root(self):
+        trusted_root = Path("/repo/patterns")
+        source = trusted_root / "api" / "BP-API-001"
+        mount_points = {
+            source.resolve() / "fixtures",
+            (trusted_root / "api").resolve(),
+            trusted_root.resolve(),
+            (trusted_root / "unrelated").resolve(),
+        }
+        self.assertTrue(
+            build_standalone._contains_source_mountpoint(source, trusted_root, mount_points)
+        )
+        self.assertFalse(
+            build_standalone._contains_source_mountpoint(
+                source, trusted_root, {trusted_root.resolve(), (trusted_root / "unrelated").resolve()}
+            )
+        )
+
+    def test_standalone_builder_rejects_symlinks_inside_existing_packages(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            base = Path(temporary_directory)
+            root = base / "repository"
+            self._create_minimal_standalone_repository(root)
+            output = base / "existing-package"
+            with patch.object(build_standalone, "ROOT", root):
+                build("sample", output)
+            outside_file = base / "outside.txt"
+            outside_file.write_text("preserve", encoding="utf-8")
+            (output / "outside.txt").symlink_to(outside_file)
+
+            with patch.object(build_standalone, "ROOT", root):
+                with self.assertRaisesRegex(ValueError, "unsafe-output-path"):
+                    build("sample", output)
+
+            self.assertTrue((output / "outside.txt").is_symlink())
+            self.assertEqual(outside_file.read_text(), "preserve")
+
+    def test_standalone_builder_preserves_existing_output_when_package_read_fails(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            base = Path(temporary_directory)
+            root = base / "repository"
+            self._create_minimal_standalone_repository(root)
+            output = base / "package"
+            with patch.object(build_standalone, "ROOT", root):
+                build("sample", output)
+            original_read_bytes = Path.read_bytes
+
+            def fail_package_file_read(path):
+                if path == output / "SKILL.md":
+                    raise OSError("read-failed")
+                return original_read_bytes(path)
+
+            with patch.object(Path, "read_bytes", autospec=True, side_effect=fail_package_file_read):
+                with patch.object(build_standalone, "ROOT", root):
+                    with self.assertRaisesRegex(ValueError, "unsafe-output-path"):
+                        build("sample", output)
+
+            self.assertTrue((output / "SKILL.md").is_file())
 
     def test_standalone_builder_never_removes_repository_or_skill_sources(self):
         for output_name in ("repository", "skill/package"):
@@ -217,7 +655,7 @@ class ScriptToolsTests(unittest.TestCase):
             output = base / "package"
             with patch.object(build_standalone, "ROOT", root):
                 build("sample", output)
-            (output / "keep.txt").write_text("previous", encoding="utf-8")
+            self._add_file_to_standalone_manifest(output, "keep.txt", "previous")
             original_replace = Path.replace
 
             def fail_staged_publish(path, target):
