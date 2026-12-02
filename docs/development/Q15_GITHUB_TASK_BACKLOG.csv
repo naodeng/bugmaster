@@ -1,10 +1,10 @@
 ﻿Issue Key,Workstream,Title,Risk,Accountable Role,Required Q15 Scan,Dependencies (issue keys),TDD/Eval IDs,Acceptance Evidence,State
-W0-01,W0,Architecture decision ledger and identifier freeze,R2,IM,Codex code and security scan,,TDD-CON-001,"Decision ledger, canonical IDs, accepted ADR-015",planned
-W0-02,W0,Cross-contract state-machine and directory review,R3,IM,Codex code and security scan,W0-01,TDD-CON-002,No contradictory enums or authoritative paths,planned
+W0-01,W0,架构决策台账与标识冻结,R2,IM,Codex code and security scan,,TDD-CON-001,PR #13（合并提交 5c640a2）包含 Q1–Q17 冻结决策与 ADR-015；目录校验于 2026-12-01 通过；Q15 与持续集成证据见进度矩阵,merged_q15_ci_passed
+W0-02,W0,跨契约状态机与路径复核,R3,IM,Codex code and security scan,W0-01,TDD-CON-002,"Oracle v1 封闭字段结构；Candidate 身份、目标、功能绑定及跨版本不可变约束；RFC 3339 时间格式与 Schema 整数语义一致；Session 转换表和 fail-closed 历史读取；权威路径/字段差异已记录。全量单测 754、契约 137、安全 1，行/分支覆盖均 100%；Q15 代码与聚焦安全扫描对未提交差异无可执行发现。TDD 顺序偏差见审查记录；本轮未提交，尚无提交 SHA",in_progress
 W0-03,W0,Blocking-spike risk register and tracking,R2,IM,Codex code and security scan,W0-01,GOV-001,BLK-01..07 owners and outcomes,planned
 W1-01,W1,Core JSON Schemas and negative fixtures,R2,IM,Codex code and security scan,W0-02,TDD-CON-001..020,Schema negative and positive runs,planned
-W1-02,W1,Approval and execution contract validators,R3,IM,Codex code and security scan,W1-01,TDD-SEC-001..012,"Parameters, scope and risk binding",planned
-W1-03,W1,Reference integrity and compatibility contract,R2,IM,Codex code and security scan,W1-01,TDD-CON-012..020,No broken cross-refs; versioned closed local schema registry,q15_and_ci_passed_owner_review_pending
+W1-02,W1,审批与执行契约校验器,R3,IM,Codex code and security scan,W1-01,TDD-SEC-001..012,PR #16 已合并（提交 718bc673）；GitHub Actions（自动化工作流）#122 通过；详见 2026-11-25_W1_APPROVAL_EXECUTION_BINDING_TDD_ZH.md,merged_q15_ci_passed
+W1-03,W1,引用完整性与兼容性契约,R2,IM,Codex code and security scan,W1-01,TDD-CON-012..020,PR #21 和 #22 已合并；CI #145 和 #147 通过；最终提交头的 Q15 安全扫描证据仍未完全核实,merged_ci_passed_scan_evidence_gap
 W2-01,W2,Eleven canonical Skills and bilingual references,R2,IM,Codex code and security scan,W1-01,TDD-SKL-001..011,Complete Skills and examples,planned
 W2-02,W2,Standalone dependency-closure builder,R2,IM,Codex code and security scan,"W2-01,W3-01",TDD-SKL-011,Independent clean install,planned
 W3-01,W3,Sixteen canonical Bug Patterns and taxonomy,R2,IM,Codex code and security scan,W1-01,TDD-PAT-001..016,"16 unique IDs, source and oracle",planned

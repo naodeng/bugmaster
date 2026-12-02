@@ -21,7 +21,7 @@
 5. 每个 PR 做 Q15 Codex 代码扫描；R2/R3 变更还做安全扫描。项目所有者查看结果后手动合并，不要求 Q15 真人签署。公开 Release 仍须 Q16 两名不同人员授权。
 
 ## 3. 测试目录
-- `tests/unit/`：维护的生产模块单测；行覆盖至少 85%。
+- `tests/unit/`：维护的生产模块单测；行覆盖必须为 100%，分支覆盖单独测量并报告。
 - `tests/contracts/`：JSON Schema/安全合同、非法输入与跨模块契约。
 - `tests/functional/`：业务特性验收与 Happy/Negative/Edge。
 - `tests/integration/`：真实 HTTP、浏览器、授权网关和安全恢复联调。
@@ -45,7 +45,7 @@ python scripts/quality_gate.py --mode release
 python scripts/validate_catalog.py
 python scripts/validate_benchmark.py
 ```
-注意：本项目统一用 `coverage json` 中 `covered_lines / num_statements` 判断 85% 行覆盖门槛；`coverage report -m` 用于分别查看行和分支结果，不用其可能合并统计的百分比代替行覆盖门禁。
+注意：本项目统一用 `coverage json` 中 `covered_lines / num_statements` 判断 100% 行覆盖门槛；`coverage report -m` 用于分别查看行和分支结果，不用其可能合并统计的百分比代替行覆盖门禁。
 
 ## 6. 合并与发布
 每个 PR 都记录 Codex 代码扫描；R2/R3 变更还记录安全扫描。项目所有者查看结果后手动合并，不要求 Q15 独立真人签署。GitHub branch ruleset、Actions least privilege、Artifact Attestation、Release Manifest 一致性与 Q16 RI+IRR 仍是正式发布先决条件。未验证的配置或签署不得宣称已实现。

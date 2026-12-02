@@ -21,7 +21,7 @@ _ORACLE_ID = re.compile(r"OR-[A-Z0-9][A-Z0-9-]{0,63}")
 _EVIDENCE_ID = re.compile(r"EV-[A-Z0-9][A-Z0-9-]{0,63}")
 _PATTERN_ID = re.compile(r"BP-[A-Z]+-[0-9]{3}")
 _RFC3339_TIMESTAMP = re.compile(
-    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})"
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?(?:[Zz]|[+-][0-9]{2}:[0-9]{2})"
 )
 _REVIEW_EVENT_FIELDS = {
     "eventId",
@@ -57,6 +57,10 @@ def _matches_identifier(value, pattern):
     return isinstance(value, str) and pattern.fullmatch(value) is not None
 
 
+def _is_json_integer(value):
+    return type(value) is int or (type(value) is float and value.is_integer())
+
+
 def _valid_evidence_refs(refs, *, allow_empty=True):
     return (
         isinstance(refs, list)
@@ -66,10 +70,45 @@ def _valid_evidence_refs(refs, *, allow_empty=True):
 
 
 def _valid_oracle(candidate, oracle):
+    if not isinstance(oracle, dict) or set(oracle) != {
+        "schemaVersion",
+        "oracleId",
+        "revision",
+        "statement",
+        "appliesTo",
+        "source",
+        "recordedAt",
+    }:
+        return False
+    source = oracle.get("source")
+    applicability = oracle.get("appliesTo")
+    identity = candidate.get("identity")
+    if (
+        _identity(candidate) is None
+        or identity.get("oracleRef") != candidate.get("oracleRef")
+    ):
+        return False
     return (
-        isinstance(oracle, dict)
-        and oracle.get("status") == "validated"
-        and _nonempty(oracle.get("sourceRef"))
+        oracle.get("schemaVersion") == "1.0"
+        and _is_json_integer(oracle.get("revision"))
+        and oracle["revision"] >= 1
+        and _nonempty(oracle.get("oracleId"))
+        and _nonempty(oracle.get("statement"))
+        and isinstance(applicability, dict)
+        and set(applicability) == {"targetRef", "featureRef"}
+        and _nonempty(applicability.get("targetRef"))
+        and _nonempty(applicability.get("featureRef"))
+        and applicability.get("targetRef") == identity.get("targetRef")
+        and _nonempty(candidate.get("featureRef"))
+        and applicability.get("featureRef") == candidate.get("featureRef")
+        and isinstance(source, dict)
+        and set(source) == {"reference", "sha256", "byteLength"}
+        and _nonempty(source.get("reference"))
+        and isinstance(source.get("sha256"), str)
+        and re.fullmatch(r"[a-f0-9]{64}", source["sha256"]) is not None
+        and _is_json_integer(source.get("byteLength"))
+        and source["byteLength"] >= 0
+        and _valid_review_timestamp(oracle.get("recordedAt"))
         and _nonempty(candidate.get("oracleRef"))
         and oracle.get("oracleId") == candidate.get("oracleRef")
     )
@@ -148,7 +187,10 @@ def _valid_review_timestamp(value):
     if not isinstance(value, str) or _RFC3339_TIMESTAMP.fullmatch(value) is None:
         return False
     try:
-        datetime.fromisoformat(value.replace("Z", "+00:00"))
+        normalized = value.replace("t", "T").replace("Z", "+00:00").replace(
+            "z", "+00:00"
+        )
+        datetime.fromisoformat(normalized)
     except ValueError:
         return False
     return True
@@ -197,6 +239,9 @@ def _assessment_base(candidate):
             "events": [],
         },
     }
+    feature_ref = candidate.get("featureRef")
+    if _nonempty(feature_ref):
+        assessment["featureRef"] = feature_ref
     identity = candidate.get("identity")
     if _identity(candidate) is not None:
         assessment["identity"] = deepcopy(identity)
@@ -226,6 +271,10 @@ def assess_candidate(
         or not _nonempty(candidate.get("observedSurface"))
         or not isinstance(pattern_id, str)
         or _PATTERN_ID.fullmatch(pattern_id) is None
+        or (
+            "featureRef" in candidate
+            and not _nonempty(candidate.get("featureRef"))
+        )
         or (oracle_ref is not None and not _matches_identifier(oracle_ref, _ORACLE_ID))
         or (
             isinstance(evidence_refs, list)
@@ -259,6 +308,7 @@ def assess_candidate(
         assessment = _append_review_event(
             assessment, event, allow_historical_event=True
         )
+    oracle_valid = _valid_oracle(candidate, oracle)
     if duplicate_of is not None:
         if not isinstance(duplicate_of, dict):
             raise ValueError("duplicate-reference-invalid")
@@ -277,19 +327,20 @@ def assess_candidate(
             or candidate_identity != duplicate_identity
             or candidate.get("oracleRef") != duplicate_of.get("oracleRef")
             or candidate.get("oracleRef") != identity.get("oracleRef")
+            or candidate.get("featureRef") != duplicate_of.get("featureRef")
         ):
             raise ValueError("duplicate-identity-mismatch")
-        assessment["decision"] = "duplicate"
-        assessment["reasonCodes"] = ["DUPLICATE_CANDIDATE"]
-        assessment["duplicateOf"] = {
-            "candidateId": duplicate_of["candidateId"],
-            "revision": duplicate_of["revision"],
-        }
-        return assessment
+        if oracle_valid:
+            assessment["decision"] = "duplicate"
+            assessment["reasonCodes"] = ["DUPLICATE_CANDIDATE"]
+            assessment["duplicateOf"] = {
+                "candidateId": duplicate_of["candidateId"],
+                "revision": duplicate_of["revision"],
+            }
+            return assessment
 
     reasons = assessment["reasonCodes"]
     oracle_ref = candidate.get("oracleRef")
-    oracle_valid = _valid_oracle(candidate, oracle)
     if not oracle_valid:
         reasons.append("ORACLE_UNCONFIRMED")
 

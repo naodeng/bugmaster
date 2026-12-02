@@ -39,6 +39,23 @@ _BUDGET_FIELDS = (
     ("maxRequests", "consumedRequests"),
     ("maxDurationSeconds", "consumedDurationSeconds"),
 )
+_SESSION_STATUS_TRANSITIONS = {
+    "created": frozenset({"created", "ready", "blocked", "cancelled"}),
+    "ready": frozenset({"ready", "running", "paused", "blocked", "failed", "cancelled"}),
+    "running": frozenset({
+        "running", "paused", "recovering", "completed", "failed", "blocked", "cancelled"
+    }),
+    "paused": frozenset({
+        "paused", "ready", "running", "recovering", "blocked", "failed", "cancelled"
+    }),
+    "recovering": frozenset({
+        "recovering", "ready", "running", "paused", "blocked", "failed", "cancelled"
+    }),
+    "completed": frozenset({"completed"}),
+    "failed": frozenset({"failed"}),
+    "blocked": frozenset({"blocked", "recovering", "failed", "cancelled"}),
+    "cancelled": frozenset({"cancelled"}),
+}
 
 
 class SessionStoreError(ValueError):
@@ -386,6 +403,8 @@ class SessionStore:
         payload, normalized = self._validate_document(document)
         if normalized["revision"] != 1:
             raise SessionStoreError("a new Session must start at revision 1")
+        if normalized["status"] != "created":
+            raise SessionStoreError("initial Session status must be created")
         with self._locked() as storage:
             recovered_initial = self._recover_initial_revision_locked(
                 storage, expected_payload=payload
@@ -566,6 +585,11 @@ class SessionStore:
                 raise error_type("Session budget counters are invalid or exhausted")
 
     def _validate_transition(self, previous, current):
+        previous_status = previous.get("status")
+        current_status = current.get("status")
+        if current_status not in _SESSION_STATUS_TRANSITIONS.get(previous_status, ()):
+            raise SessionStoreError("invalid Session status transition")
+
         for field in _IMMUTABLE_FIELDS:
             if previous.get(field) != current.get(field):
                 raise SessionStoreError("Session field cannot change: {}".format(field))
@@ -1012,6 +1036,10 @@ class SessionStore:
             document, payload = self._read_revision_file(
                 storage, filename, revision
             )
+            if revision == 1 and document.get("status") != "created":
+                raise SessionCorruptionError(
+                    "persisted initial Session status is invalid"
+                )
             if previous is not None:
                 try:
                     self._validate_transition(previous, document)

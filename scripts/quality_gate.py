@@ -24,8 +24,8 @@ def validate_coverage(report):
         or covered > measured
     ):
         return ['unit-line-coverage-report-invalid']
-    if covered * 100 < measured * 85:
-        return ['unit-line-coverage-below-85-percent']
+    if covered < measured:
+        return ['unit-line-coverage-below-100-percent']
     return []
 def validate_functional(ledger, matrix):
     reasons=[]
