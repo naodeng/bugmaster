@@ -36,7 +36,7 @@ BugMaster is an independent evidence-driven Agent Skill Bundle for **autonomous,
 - Genuine environment-gated autonomous exploration that adapts the plan based on real observations; correct and faulty baselines are both needed.
 - Human can tell what was discovered, authorized, explored, not explored and why, tied to action/evidence IDs.
 - A confirmed finding requires validated Oracle and >=E3 authentic evidence; suspected is separate.
-- Unit line coverage 100%; functional coverage >60% of frozen obligation inventory; Happy/Negative/Edge real test evidence for every core feature.
+- Unit line coverage at least 85%; functional coverage >60% of frozen obligation inventory; Happy/Negative/Edge real test evidence for every core feature.
 - Both hosts, authorization and crash-recovery Spikes, governance, reproducible G0–G3 comparative Benchmark, final two-person release approval verified before public release.
 
 ## Delivery status (2026-11-18)

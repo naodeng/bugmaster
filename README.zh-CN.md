@@ -12,7 +12,7 @@ W7（第七条工作流）现在具备 Candidate（候选记录）和 Finding（
 
 W1-02（第一条工作流第 2 项）新增 `bugmaster_core.contract_binding.validate_contract_bindings()`，先校验 Scope（授权范围）、Action（动作）和 Approval（审批）Schema（数据结构规则），再检查记录间引用与字段绑定。结果只说明记录是否一致；不认证审批来源、不授予动作权限，也不开放派发。
 
-W1-03（第一条工作流第 3 项）新增共享本地 Schema（数据结构规则）加载器 `bugmaster_core.schema_registry`，供契约绑定校验和 Candidate/Finding（候选记录/缺陷记录）存储使用。它要求每份 Schema 声明固定的主版本号与次版本号、检查 Schema ID（规则标识）不重复，并在封闭的本地注册表中解析全部 `$ref`（引用）；引用目标必须是有效的对象 Schema 或布尔 Schema，不会从网络下载 Schema。
+W1-03（第一条工作流第 3 项）新增共享本地 Schema（数据结构规则）加载器 `bugmaster_core.schema_registry`，供契约绑定校验和 Candidate/Finding（候选记录/缺陷记录）存储使用。仓库内顶层 Schema 必须是对象类型，固定主版本号与次版本号，使用唯一、绝对且不带片段或空查询的 `$id`（规则标识），并采用 Draft 2020-12（JSON Schema 标准版本）。嵌套资源可继承该方言，显式声明其他方言会被拒绝。加载器在封闭的本地注册表中解析全部 `$ref` 和 `$dynamicRef`（规则引用），拒绝非 Schema 引用目标与带空查询的引用，不会从网络下载 Schema。
 
 ## 目标安装方式（尚未验证）
 ```bash

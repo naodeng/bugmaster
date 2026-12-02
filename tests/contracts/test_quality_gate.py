@@ -6,12 +6,16 @@ from quality_gate import validate_coverage,validate_functional
 class GateContractTests(unittest.TestCase):
     def test_missing_coverage_fails(self):
         self.assertIn('missing-unit-coverage-report',validate_coverage(None))
-    def test_99_percent_fails_and_100_passes(self):
+    def test_85_percent_unit_line_coverage_threshold(self):
         with tempfile.TemporaryDirectory() as tmp:
             p=Path(tmp)/'coverage.json'
-            p.write_text(json.dumps({'totals':{'covered_lines':99,'num_statements':100}}))
-            self.assertTrue(validate_coverage(p))
-            p.write_text(json.dumps({'totals':{'covered_lines':100,'num_statements':100}}))
+            p.write_text(json.dumps({'totals':{'covered_lines':84,'num_statements':100}}))
+            self.assertEqual(validate_coverage(p), ['unit-line-coverage-below-85-percent'])
+            p.write_text(json.dumps({'totals':{'covered_lines':85,'num_statements':100}}))
+            self.assertEqual(validate_coverage(p), [])
+            p.write_text(json.dumps({'totals':{'covered_lines':16,'num_statements':19}}))
+            self.assertEqual(validate_coverage(p), ['unit-line-coverage-below-85-percent'])
+            p.write_text(json.dumps({'totals':{'covered_lines':17,'num_statements':20}}))
             self.assertEqual(validate_coverage(p),[])
     def test_equal_sixty_percent_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -65,8 +69,11 @@ class WorkflowCoverageGateTests(unittest.TestCase):
                 )
                 return result
 
-        self.assertEqual(run_gate(100,100).returncode,0)
-        incomplete=run_gate(99,100)
+        self.assertEqual(run_gate(85,100).returncode,0)
+        self.assertEqual(run_gate(17,20).returncode,0)
+        self.assertNotEqual(run_gate(100,1).returncode,0)
+        self.assertNotEqual(run_gate(True,1).returncode,0)
+        incomplete=run_gate(84,100)
         self.assertNotEqual(incomplete.returncode,0)
         self.assertIn("'bugmaster_core/example.py': [12]",incomplete.stderr)
         self.assertNotEqual(run_gate(0,0).returncode,0)

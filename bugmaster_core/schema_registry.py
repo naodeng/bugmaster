@@ -27,6 +27,55 @@ class _BaseUriTracker:
         return _BaseUriTracker(urljoin(self.base_uri, resource_id))
 
 
+def _has_empty_query(uri):
+    try:
+        parsed = urlsplit(uri)
+    except ValueError:
+        return False
+    return not parsed.query and "?" in uri.split("#", 1)[0]
+
+
+def _is_draft_2020_12(uri):
+    if not isinstance(uri, str) or _has_empty_query(uri):
+        return False
+    try:
+        return not urlsplit(uri).fragment and _schema_id_key(uri) == _DRAFT_2020_12
+    except ValueError:
+        return False
+
+
+def _normalize_schema_dialects(schema, specification):
+    if not isinstance(schema, dict):
+        return
+    if "$schema" in schema:
+        if not _is_draft_2020_12(schema["$schema"]):
+            raise SchemaRegistryError("schema-draft-unsupported")
+        schema["$schema"] = _DRAFT_2020_12
+    for subschema in specification.subresources_of(schema):
+        _normalize_schema_dialects(subschema, specification)
+
+
+def _normalize_runtime_schema(schema, base_uri, specification):
+    if not isinstance(schema, dict):
+        return
+    for keyword in _REFERENCE_KEYWORDS:
+        reference = schema.get(keyword)
+        if isinstance(reference, str):
+            schema[keyword] = urljoin(base_uri, reference)
+    for subschema in specification.subresources_of(schema):
+        if not isinstance(subschema, dict):
+            continue
+        declared_id = subschema.get("$id")
+        effective_uri = (
+            urljoin(base_uri, declared_id)
+            if isinstance(declared_id, str)
+            else base_uri
+        )
+        if isinstance(declared_id, str):
+            subschema["$id"] = effective_uri
+        _normalize_runtime_schema(subschema, effective_uri, specification)
+
+
 def _pointer_base_uri(registry, base_uri, pointer):
     resource = registry.get_or_retrieve(base_uri).value
     tracker = _BaseUriTracker(base_uri)
@@ -58,8 +107,16 @@ def _schema_id_key(uri):
 
 def _schema_resources(resource, base_uri, root_base_is_effective=False):
     contents = resource.contents
+    if (
+        isinstance(contents, dict)
+        and "$schema" in contents
+        and not _is_draft_2020_12(contents["$schema"])
+    ):
+        raise SchemaRegistryError("schema-draft-unsupported")
     declared_id = contents.get("$id") if isinstance(contents, dict) else None
-    if isinstance(declared_id, str) and "#" in declared_id:
+    if isinstance(declared_id, str) and (
+        "#" in declared_id or _has_empty_query(declared_id)
+    ):
         raise SchemaRegistryError("schema-id-invalid")
     resource_id = resource.id()
     if root_base_is_effective and resource_id:
@@ -84,6 +141,10 @@ def _schema_resources(resource, base_uri, root_base_is_effective=False):
 
 
 def _reference_base_uri(base_uri, reference):
+    if _has_empty_query(reference):
+        raise SchemaRegistryError(
+            "schema-reference-unresolved:{}".format(reference)
+        )
     try:
         if reference.startswith("#"):
             return urldefrag(base_uri)[0]
@@ -122,11 +183,10 @@ def _load_schema_bundle(schemas_directory):
             raise SchemaRegistryError(
                 "schema-object-invalid:{}".format(schema_path.name)
             )
-        if schema.get("$schema") != _DRAFT_2020_12:
+        if not _is_draft_2020_12(schema.get("$schema")):
             raise SchemaRegistryError(
                 "schema-draft-unsupported:{}".format(schema_path.name)
             )
-
         schema_id = schema.get("$id")
         if not isinstance(schema_id, str) or not schema_id:
             raise SchemaRegistryError(
@@ -138,7 +198,11 @@ def _load_schema_bundle(schemas_directory):
             raise SchemaRegistryError(
                 "schema-id-invalid:{}".format(schema_path.name)
             ) from error
-        if not parsed_schema_id.scheme or "#" in schema_id:
+        if (
+            not parsed_schema_id.scheme
+            or "#" in schema_id
+            or _has_empty_query(schema_id)
+        ):
             raise SchemaRegistryError(
                 "schema-id-invalid:{}".format(schema_path.name)
             )
@@ -176,7 +240,12 @@ def _load_schema_bundle(schemas_directory):
             raise SchemaRegistryError(
                 "schema-invalid:{}".format(schema_path.name)
             ) from error
+        if schema.get("type") != "object":
+            raise SchemaRegistryError(
+                "schema-root-type-invalid:{}".format(schema_path.name)
+            )
 
+        _normalize_schema_dialects(schema, DRAFT202012)
         schemas[schema_path.name] = schema
         schema_ids.add(schema_id_key)
 
@@ -198,11 +267,7 @@ def _load_schema_bundle(schemas_directory):
     resources_by_contents_id = {
         id(resource.contents): resource for resource in root_resources.values()
     }
-    root_resource_contents_ids = set(resources_by_contents_id)
-    resource_uris_by_contents_id = {
-        id(resource.contents): schema_id
-        for schema_id, resource in root_resources.items()
-    }
+    schema_resource_contents_ids = set()
 
     def register_resources(
         resource,
@@ -217,9 +282,10 @@ def _load_schema_bundle(schemas_directory):
                 base_uri,
                 root_base_is_effective=root_base_is_effective,
             ):
+                contents_id = id(candidate.contents)
+                schema_resource_contents_ids.add(contents_id)
                 if skip_root and candidate is resource:
                     continue
-                contents_id = id(candidate.contents)
                 if contents_id in resources_by_contents_id:
                     continue
                 if candidate.id() is None:
@@ -233,7 +299,6 @@ def _load_schema_bundle(schemas_directory):
                 registered_ids.add(effective_uri_key)
                 resources_by_id_key[effective_uri_key] = candidate
                 resources_by_contents_id[contents_id] = candidate
-                resource_uris_by_contents_id[contents_id] = effective_uri
         except SchemaRegistryError:
             raise
         except (ValueError, TypeError) as error:
@@ -247,6 +312,8 @@ def _load_schema_bundle(schemas_directory):
         pending_resources.extend(_schema_resources(root_resource, ""))
 
     visited_resources = set()
+    pointer_target_resources = {}
+    pointer_target_deepcopy_memos = {}
     while pending_resources:
         resource, effective_uri = pending_resources.pop()
         visit_key = (id(resource.contents), effective_uri)
@@ -296,27 +363,79 @@ def _load_schema_bundle(schemas_directory):
             target_is_registered_resource = (
                 resolved_contents_id in resources_by_contents_id
             )
+            target_is_schema_resource = (
+                resolved_contents_id in schema_resource_contents_ids
+            )
             reference_fragment = urldefrag(reference)[1]
             pointer_reference = reference_fragment.startswith("/")
+            target_resource = None
             if pointer_reference:
                 target_base_uri = _pointer_base_uri(
                     registry,
                     reference_uri,
                     reference_fragment,
                 )
-            elif (
-                target_is_registered_resource
-                and resolved_contents_id not in root_resource_contents_ids
+                target_cache_key = (
+                    resolved_contents_id,
+                    _schema_id_key(target_base_uri),
+                )
+                if not target_is_schema_resource:
+                    target_resource = pointer_target_resources.get(
+                        target_cache_key
+                    )
+
+            if target_resource is None:
+                target_contents = resolved.contents
+                if pointer_reference and not target_is_schema_resource:
+                    target_base_key = _schema_id_key(target_base_uri)
+                    copy_memo = pointer_target_deepcopy_memos.setdefault(
+                        target_base_key, {}
+                    )
+                    target_contents = deepcopy(resolved.contents, copy_memo)
+                _normalize_schema_dialects(target_contents, DRAFT202012)
+                target_resource = Resource.from_contents(
+                    target_contents,
+                    default_specification=DRAFT202012,
+                )
+                if pointer_reference and not target_is_schema_resource:
+                    source_resource = Resource.from_contents(
+                        resolved.contents,
+                        default_specification=DRAFT202012,
+                    )
+                    source_resources = list(
+                        _schema_resources(
+                            source_resource,
+                            target_base_uri,
+                            root_base_is_effective=True,
+                        )
+                    )
+                    copied_resources = list(
+                        _schema_resources(
+                            target_resource,
+                            target_base_uri,
+                            root_base_is_effective=True,
+                        )
+                    )
+                    for (source, source_uri), (copied, _) in zip(
+                        source_resources, copied_resources
+                    ):
+                        pointer_target_resources[
+                            (id(source.contents), _schema_id_key(source_uri))
+                        ] = copied
+
+            if not pointer_reference and (
+                reference_fragment
+                and isinstance(resolved.contents, dict)
+                and resolved.contents.get("$dynamicAnchor") == reference_fragment
             ):
-                target_base_uri = resource_uris_by_contents_id[
-                    resolved_contents_id
-                ]
-            else:
+                dynamic_resource_id = target_resource.id()
+                target_base_uri = (
+                    urljoin(reference_uri, dynamic_resource_id)
+                    if dynamic_resource_id
+                    else reference_uri
+                )
+            elif not pointer_reference:
                 target_base_uri = reference_uri
-            target_resource = Resource.from_contents(
-                resolved.contents,
-                default_specification=DRAFT202012,
-            )
             target_base_is_effective = (
                 target_is_registered_resource or pointer_reference
             )
@@ -334,7 +453,17 @@ def _load_schema_bundle(schemas_directory):
                 )
             )
 
-    return schemas, registry
+    runtime_schemas = {}
+    for schema_name, schema in schemas.items():
+        runtime_schema = deepcopy(schema)
+        _normalize_runtime_schema(
+            runtime_schema,
+            runtime_schema["$id"],
+            DRAFT202012,
+        )
+        runtime_schemas[schema_name] = runtime_schema
+
+    return runtime_schemas, registry
 
 
 def _default_schema_bundle():

@@ -133,6 +133,310 @@ class SchemaRegistryTests(unittest.TestCase):
             )
         )
 
+    def test_uri_alias_to_nested_resource_preserves_relative_reference_base(self):
+        root = _schema("https://example.test/root.json")
+        root["required"].append("payload")
+        root["properties"]["payload"] = {
+            "$ref": "HTTPS://EXAMPLE.TEST:443/sub/nested.json#node"
+        }
+        definitions = _schema("https://example.test/definitions.json")
+        nested = _schema("https://example.test/sub/nested.json")
+        nested["$anchor"] = "node"
+        nested["required"].append("child")
+        nested["properties"]["child"] = {"$ref": "child.json"}
+        definitions["$defs"] = {"nested": nested}
+        child = _schema("https://example.test/sub/child.json")
+        child["required"].append("value")
+        child["properties"]["value"] = {"const": "ok"}
+        self.write_schema("root.schema.json", root)
+        self.write_schema("definitions.schema.json", definitions)
+        self.write_schema("child.schema.json", child)
+
+        validator = get_schema_validator("root.schema.json", self.directory)
+
+        self.assertTrue(
+            validator.is_valid(
+                {
+                    "schemaVersion": "1.0",
+                    "payload": {
+                        "schemaVersion": "1.0",
+                        "child": {"schemaVersion": "1.0", "value": "ok"},
+                    },
+                }
+            )
+        )
+        self.assertFalse(
+            validator.is_valid(
+                {
+                    "schemaVersion": "1.0",
+                    "payload": {
+                        "schemaVersion": "1.0",
+                        "child": {"schemaVersion": "1.0", "value": "invalid"},
+                    },
+                }
+            )
+        )
+
+    def test_embedded_non_2020_dialect_is_rejected(self):
+        root = _schema("https://example.test/root.json")
+        root["properties"]["legacy"] = {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "$id": "https://example.test/legacy.json",
+            "type": "object",
+            "dependencies": {
+                "optional": ["unrelated"],
+                "trigger": {"$ref": "https://unregistered.invalid/external"},
+            },
+        }
+        self.write_schema("root.schema.json", root)
+
+        with self.assertRaisesRegex(SchemaRegistryError, "schema-draft-unsupported"):
+            validate_schema_registry(self.directory)
+
+    def test_embedded_2020_dialect_empty_fragment_is_accepted(self):
+        root = _schema("https://example.test/root.json")
+        embedded = _schema("https://example.test/embedded.json")
+        embedded["$schema"] += "#"
+        root["properties"]["embedded"] = embedded
+        self.write_schema("root.schema.json", root)
+
+        validate_schema_registry(self.directory)
+
+    def test_root_2020_dialect_empty_fragment_is_accepted(self):
+        schema = _schema()
+        schema["$schema"] += "#"
+        self.write_schema("alias.schema.json", schema)
+
+        validate_schema_registry(self.directory)
+
+    def test_equivalent_2020_dialect_is_canonicalized_for_runtime_validator(self):
+        schema = _schema("https://example.test/root.json")
+        dialect_alias = "HTTPS://JSON-SCHEMA.ORG:443/draft/2020-12/schema"
+        schema["$schema"] = dialect_alias
+        schema["properties"]["nested"] = {
+            "$schema": dialect_alias,
+            "$id": "https://example.test/nested.json",
+            "type": "string",
+        }
+        self.write_schema("root.schema.json", schema)
+
+        validator = get_schema_validator("root.schema.json", self.directory)
+
+        self.assertEqual(
+            validator.schema["$schema"],
+            "https://json-schema.org/draft/2020-12/schema",
+        )
+        self.assertEqual(
+            validator.schema["properties"]["nested"]["$schema"],
+            "https://json-schema.org/draft/2020-12/schema",
+        )
+        self.assertTrue(
+            validator.is_valid({"schemaVersion": "1.0", "nested": "ok"})
+        )
+
+    def test_references_to_dynamic_anchor_use_resolved_scope_base_uri(self):
+        root = _schema("https://example.test/root.json")
+        root["properties"]["payload"] = {"$ref": "a/a.json"}
+        root["$defs"] = {
+            "recursive": {
+                "$id": "a/a.json",
+                "$dynamicAnchor": "node",
+                "type": "object",
+                "properties": {
+                    "value": {"$ref": "child.json"},
+                },
+            }
+        }
+        branch = _schema("https://example.test/b/b.json")
+        branch["$dynamicAnchor"] = "node"
+        child = _schema("https://example.test/a/child.json")
+        child["required"].append("value")
+        child["properties"]["value"] = {"const": "ok"}
+        self.write_schema("root.schema.json", root)
+        self.write_schema("branch.schema.json", branch)
+        self.write_schema("child.schema.json", child)
+
+        valid_instance = {
+            "schemaVersion": "1.0",
+            "payload": {
+                "schemaVersion": "1.0",
+                "value": {"schemaVersion": "1.0", "value": "ok"},
+                "next": {
+                    "schemaVersion": "1.0",
+                    "value": {"schemaVersion": "1.0", "value": "ok"},
+                },
+            },
+        }
+        invalid_instance = {
+            "schemaVersion": "1.0",
+            "payload": {
+                "schemaVersion": "1.0",
+                "next": {
+                    "schemaVersion": "1.0",
+                    "value": {"schemaVersion": "1.0", "value": "bad"},
+                },
+            },
+        }
+        for keyword in ("$ref", "$dynamicRef"):
+            with self.subTest(keyword=keyword):
+                root["$defs"]["recursive"]["properties"]["next"] = {
+                    keyword: "../b/b.json#node"
+                }
+                self.write_schema("root.schema.json", root)
+                validator = get_schema_validator("root.schema.json", self.directory)
+
+                self.assertEqual(
+                    validator.schema["$defs"]["recursive"]["$id"],
+                    "https://example.test/a/a.json",
+                )
+                self.assertTrue(validator.is_valid(valid_instance))
+                self.assertFalse(validator.is_valid(invalid_instance))
+
+    def test_dynamic_reference_without_anchor_keeps_alias_runtime_base(self):
+        root = _schema("https://example.test/a.json")
+        root["required"].append("branch")
+        root["properties"]["branch"] = {
+            "$dynamicRef": "HTTPS://EXAMPLE.TEST:443/b.json"
+        }
+        branch = _schema("https://example.test/b.json")
+        branch["required"].append("child")
+        branch["properties"]["child"] = {"$ref": "c.json"}
+        child = _schema("https://example.test/c.json")
+        child["required"].append("value")
+        child["properties"]["value"] = {"const": "ok"}
+        self.write_schema("root.schema.json", root)
+        self.write_schema("branch.schema.json", branch)
+        self.write_schema("child.schema.json", child)
+
+        validator = get_schema_validator("root.schema.json", self.directory)
+
+        self.assertTrue(
+            validator.is_valid(
+                {
+                    "schemaVersion": "1.0",
+                    "branch": {
+                        "schemaVersion": "1.0",
+                        "child": {"schemaVersion": "1.0", "value": "ok"},
+                    },
+                }
+            )
+        )
+        self.assertFalse(
+            validator.is_valid(
+                {
+                    "schemaVersion": "1.0",
+                    "branch": {
+                        "schemaVersion": "1.0",
+                        "child": {"schemaVersion": "1.0", "value": "bad"},
+                    },
+                }
+            )
+        )
+
+    def test_conditional_subschema_relative_reference_uses_its_id_base(self):
+        root = _schema("https://example.test/root.json")
+        root["$defs"] = {
+            "conditional_child": {
+                "$id": "conditions/child.json",
+                "properties": {"kind": {"const": "nested"}},
+            },
+            "parent_child": {
+                "$id": "child.json",
+                "properties": {"kind": {"const": "parent"}},
+            },
+        }
+        root["properties"]["payload"] = {
+            "if": {
+                "$id": "conditions/selector.json",
+                "$ref": "child.json",
+            },
+            "then": {"required": ["mustExist"]},
+        }
+        self.write_schema("root.schema.json", root)
+
+        validator = get_schema_validator("root.schema.json", self.directory)
+
+        self.assertTrue(
+            validator.is_valid(
+                {"schemaVersion": "1.0", "payload": {"kind": "parent"}}
+            )
+        )
+        self.assertFalse(
+            validator.is_valid(
+                {"schemaVersion": "1.0", "payload": {"kind": "nested"}}
+            )
+        )
+
+    def test_dynamic_anchor_subschema_keeps_target_resource_base(self):
+        target = _schema("https://example.test/a/a.json")
+        target["$defs"] = {
+            "node": {
+                "$dynamicAnchor": "node",
+                "properties": {"kind": {"$ref": "child.json"}},
+            }
+        }
+        root = _schema("https://example.test/b/b.json")
+        root["properties"]["payload"] = {
+            "$dynamicRef": "https://example.test/a/a.json#node"
+        }
+        target_child = _schema("https://example.test/a/child.json")
+        target_child["properties"]["kind"] = {"const": "target"}
+        caller_child = _schema("https://example.test/b/child.json")
+        caller_child["properties"]["kind"] = {"const": "caller"}
+        self.write_schema("target.schema.json", target)
+        self.write_schema("root.schema.json", root)
+        self.write_schema("target-child.schema.json", target_child)
+        self.write_schema("caller-child.schema.json", caller_child)
+
+        validator = get_schema_validator("root.schema.json", self.directory)
+
+        self.assertTrue(
+            validator.is_valid(
+                {
+                    "schemaVersion": "1.0",
+                    "payload": {
+                        "kind": {"schemaVersion": "1.0", "kind": "target"}
+                    },
+                }
+            )
+        )
+        self.assertFalse(
+            validator.is_valid(
+                {
+                    "schemaVersion": "1.0",
+                    "payload": {
+                        "kind": {"schemaVersion": "1.0", "kind": "caller"}
+                    },
+                }
+            )
+        )
+    def test_root_schema_must_require_object_instances(self):
+        schema = _schema()
+        del schema["type"]
+        self.write_schema("untyped.schema.json", schema)
+
+        with self.assertRaisesRegex(SchemaRegistryError, "schema-root-type-invalid"):
+            validate_schema_registry(self.directory)
+
+    def test_empty_query_schema_id_is_rejected(self):
+        root = _schema("https://example.test/root.json")
+        child = _schema("https://example.test/child.json?")
+        self.write_schema("root.schema.json", root)
+        self.write_schema("child.schema.json", child)
+
+        with self.assertRaisesRegex(SchemaRegistryError, "schema-id-invalid"):
+            validate_schema_registry(self.directory)
+
+    def test_empty_query_reference_does_not_resolve_absent_query_resource(self):
+        root = _schema("https://example.test/root.json")
+        root["properties"]["payload"] = {"$ref": "https://example.test/child.json?"}
+        child = _schema("https://example.test/child.json")
+        self.write_schema("root.schema.json", root)
+        self.write_schema("child.schema.json", child)
+
+        with self.assertRaisesRegex(SchemaRegistryError, "schema-reference-unresolved"):
+            get_schema_validator("root.schema.json", self.directory)
+
     def test_ref_shaped_default_data_is_not_traversed_as_a_schema_reference(self):
         schema = _schema()
         schema["properties"]["payload"] = {
@@ -144,6 +448,245 @@ class SchemaRegistryTests(unittest.TestCase):
         validator = get_schema_validator("data-value.schema.json", self.directory)
 
         self.assertTrue(validator.is_valid({"schemaVersion": "1.0"}))
+
+    def test_pointer_reference_does_not_change_const_literal_schema_data(self):
+        literal_schema = {
+            "properties": {
+                "child": {"$id": "nested.json", "type": "string"}
+            }
+        }
+        root = _schema("https://example.test/root.json")
+        root["$defs"] = {"literal": {"const": literal_schema}}
+        root["properties"]["literal"] = {"$ref": "#/$defs/literal"}
+        root["properties"]["referenced"] = {
+            "$ref": "#/$defs/literal/const"
+        }
+        self.write_schema("root.schema.json", root)
+
+        validator = get_schema_validator("root.schema.json", self.directory)
+
+        self.assertEqual(
+            validator.schema["$defs"]["literal"]["const"]["properties"]["child"]["$id"],
+            "nested.json",
+        )
+        self.assertTrue(
+            validator.is_valid(
+                {
+                    "schemaVersion": "1.0",
+                    "literal": literal_schema,
+                    "referenced": {"child": "ok"},
+                }
+            )
+        )
+
+    def test_cross_schema_pointer_reference_does_not_change_const_dialect_literal(self):
+        literal_schema = {
+            "$schema": "HTTPS://JSON-SCHEMA.ORG:443/draft/2020-12/schema",
+            "type": "object",
+        }
+        root = _schema("https://example.test/root.json")
+        child = _schema("https://example.test/child.json")
+        root["properties"]["entry"] = {"$ref": "child.json"}
+        child["$defs"] = {"literal": {"const": literal_schema}}
+        child["properties"]["literal"] = {"$ref": "#/$defs/literal"}
+        child["properties"]["referenced"] = {
+            "$ref": "#/$defs/literal/const"
+        }
+        self.write_schema("root.schema.json", root)
+        self.write_schema("child.schema.json", child)
+
+        validator = get_schema_validator("root.schema.json", self.directory)
+
+        instance = {
+            "schemaVersion": "1.0",
+            "entry": {
+                "schemaVersion": "1.0",
+                "literal": literal_schema,
+                "referenced": {},
+            },
+        }
+        self.assertTrue(validator.is_valid(instance))
+
+        instance["entry"]["literal"] = {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+        }
+        self.assertFalse(validator.is_valid(instance))
+
+    def test_pointer_reference_to_schema_subresource_does_not_duplicate_nested_ids(self):
+        root = _schema("https://example.test/root.json")
+        root["$defs"] = {
+            "wrapper": {
+                "type": "object",
+                "$defs": {
+                    "nested": {"$id": "nested.json", "type": "string"}
+                },
+                "properties": {"value": {"$ref": "nested.json"}},
+            }
+        }
+        root["properties"]["payload"] = {"$ref": "#/$defs/wrapper"}
+        self.write_schema("root.schema.json", root)
+
+        validator = get_schema_validator("root.schema.json", self.directory)
+
+        self.assertTrue(
+            validator.is_valid(
+                {"schemaVersion": "1.0", "payload": {"value": "ok"}}
+            )
+        )
+        self.assertFalse(
+            validator.is_valid(
+                {"schemaVersion": "1.0", "payload": {"value": 1}}
+            )
+        )
+
+    def test_overlapping_pointer_targets_reuse_copied_nested_resources(self):
+        root = _schema("https://example.test/root.json")
+        literal_schema = {
+            "type": "object",
+            "required": ["value"],
+            "$defs": {
+                "nested": {"$id": "nested.json", "type": "string"}
+            },
+            "properties": {"value": {"$ref": "nested.json"}},
+        }
+        root["$defs"] = {"holder": {"default": literal_schema}}
+        root["properties"]["payload"] = {
+            "$ref": "#/$defs/holder/default"
+        }
+        root["properties"]["direct"] = {
+            "$ref": "#/$defs/holder/default/$defs/nested"
+        }
+        self.write_schema("root.schema.json", root)
+
+        validator = get_schema_validator("root.schema.json", self.directory)
+
+        self.assertTrue(
+            validator.is_valid(
+                {
+                    "schemaVersion": "1.0",
+                    "payload": {"value": "ok"},
+                    "direct": "ok",
+                }
+            )
+        )
+        self.assertFalse(
+            validator.is_valid(
+                {
+                    "schemaVersion": "1.0",
+                    "payload": {"value": 1},
+                    "direct": "ok",
+                }
+            )
+        )
+        self.assertFalse(
+            validator.is_valid(
+                {
+                    "schemaVersion": "1.0",
+                    "payload": {"value": "ok"},
+                    "direct": 1,
+                }
+            )
+        )
+
+    def test_equivalent_pointer_target_alias_reuses_data_target_copy(self):
+        root = _schema("https://example.test/root.json")
+        literal_schema = {
+            "type": "object",
+            "$defs": {
+                "nested": {"$id": "sub/nested.json", "type": "string"}
+            },
+            "properties": {"value": {"$ref": "sub/nested.json"}},
+        }
+        root["$defs"] = {"holder": {"default": literal_schema}}
+        root["properties"]["first"] = {
+            "$ref": "#/$defs/holder/default"
+        }
+        root["properties"]["second"] = {
+            "$ref": "HTTPS://EXAMPLE.TEST:443/root.json#/$defs/holder/default"
+        }
+        self.write_schema("root.schema.json", root)
+
+        validator = get_schema_validator("root.schema.json", self.directory)
+
+        self.assertTrue(
+            validator.is_valid(
+                {
+                    "schemaVersion": "1.0",
+                    "first": {"value": "ok"},
+                    "second": {"value": "ok"},
+                }
+            )
+        )
+        self.assertFalse(
+            validator.is_valid(
+                {
+                    "schemaVersion": "1.0",
+                    "first": {"value": 1},
+                    "second": {"value": "ok"},
+                }
+            )
+        )
+
+    def test_overlapping_pointer_targets_reuse_nested_data_resources(self):
+        root = _schema("https://example.test/root.json")
+        nested = {
+            "type": "object",
+            "required": ["tag"],
+            "properties": {"tag": {"const": "nested"}},
+            "$defs": {
+                "inner": {"$id": "nested.json", "type": "string"}
+            },
+        }
+        literal_schema = {
+            "type": "object",
+            "properties": {
+                "nested": {
+                    "type": "object",
+                    "required": ["tag"],
+                    "properties": {"tag": {"const": "nested"}},
+                }
+            },
+            "$defs": {"nested": nested},
+        }
+        root["$defs"] = {"holder": {"default": literal_schema}}
+        root["properties"]["first"] = {
+            "$ref": "#/$defs/holder/default"
+        }
+        root["properties"]["second"] = {
+            "$ref": "#/$defs/holder/default/$defs/nested"
+        }
+        self.write_schema("root.schema.json", root)
+
+        validator = get_schema_validator("root.schema.json", self.directory)
+
+        self.assertTrue(
+            validator.is_valid(
+                {
+                    "schemaVersion": "1.0",
+                    "first": {"nested": {"tag": "nested"}},
+                    "second": {"tag": "nested"},
+                }
+            )
+        )
+        self.assertFalse(
+            validator.is_valid(
+                {
+                    "schemaVersion": "1.0",
+                    "first": {"nested": {"tag": "wrong"}},
+                    "second": {"tag": "nested"},
+                }
+            )
+        )
+        self.assertFalse(
+            validator.is_valid(
+                {
+                    "schemaVersion": "1.0",
+                    "first": {"nested": {"tag": "nested"}},
+                    "second": {"tag": "wrong"},
+                }
+            )
+        )
 
     def test_nested_schema_id_resolves_its_relative_references(self):
         root = _schema("https://example.test/root.json")

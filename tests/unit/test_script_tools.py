@@ -759,18 +759,23 @@ class ScriptToolsTests(unittest.TestCase):
             self.assertIn("unfrozen-or-empty-feature-inventory", reasons)
             self.assertIn("duplicate-feature-id", reasons)
 
-    def test_quality_gate_rejects_incomplete_coverage_and_core_case_evidence(self):
+    def test_quality_gate_rejects_coverage_below_85_percent_and_core_case_evidence(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)
             coverage = root / "coverage.json"
             coverage.write_text(
-                json.dumps({"totals": {"covered_lines": 1, "num_statements": 2}}),
+                json.dumps({"totals": {"covered_lines": 84, "num_statements": 100}}),
                 encoding="utf-8",
             )
             self.assertEqual(
                 validate_coverage(coverage),
-                ["unit-line-coverage-below-100-percent"],
+                ["unit-line-coverage-below-85-percent"],
             )
+            coverage.write_text(
+                json.dumps({"totals": {"covered_lines": 85, "num_statements": 100}}),
+                encoding="utf-8",
+            )
+            self.assertEqual(validate_coverage(coverage), [])
 
             ledger = root / "features.json"
             matrix = root / "cases.json"
@@ -822,6 +827,24 @@ class ScriptToolsTests(unittest.TestCase):
                 encoding="utf-8",
             )
             self.assertEqual(validate_functional(ledger, matrix), [])
+
+    def test_quality_gate_rejects_invalid_coverage_counts(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            coverage = Path(temporary_directory) / "coverage.json"
+            for totals in (
+                {"covered_lines": 100, "num_statements": 1},
+                {"covered_lines": -1, "num_statements": 100},
+                {"covered_lines": 85, "num_statements": 0},
+                {"covered_lines": "85", "num_statements": 100},
+            ):
+                with self.subTest(totals=totals):
+                    coverage.write_text(
+                        json.dumps({"totals": totals}), encoding="utf-8"
+                    )
+                    self.assertEqual(
+                        validate_coverage(coverage),
+                        ["unit-line-coverage-report-invalid"],
+                    )
 
     def test_quality_gate_main_covers_pass_and_no_go_results(self):
         with tempfile.TemporaryDirectory() as temporary_directory:

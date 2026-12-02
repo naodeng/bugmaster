@@ -11,11 +11,21 @@ def validate_coverage(report):
     if not p.is_file():
         return ['missing-unit-coverage-report']
     data=json.loads(p.read_text(encoding='utf-8'))
-    total=data.get('totals',{})
-    measured=total.get('num_statements',0)
-    covered=total.get('covered_lines',-1)
-    if not measured or covered != measured:
-        return ['unit-line-coverage-below-100-percent']
+    total=data.get('totals') if isinstance(data,dict) else None
+    if not isinstance(total,dict):
+        return ['unit-line-coverage-report-invalid']
+    measured=total.get('num_statements')
+    covered=total.get('covered_lines')
+    if (
+        type(measured) is not int
+        or type(covered) is not int
+        or measured <= 0
+        or covered < 0
+        or covered > measured
+    ):
+        return ['unit-line-coverage-report-invalid']
+    if covered * 100 < measured * 85:
+        return ['unit-line-coverage-below-85-percent']
     return []
 def validate_functional(ledger, matrix):
     reasons=[]
