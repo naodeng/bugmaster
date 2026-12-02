@@ -3,7 +3,7 @@
 **日期：** 2026-12-02
 **分支：** `develop`
 **代码基线：** `bdfdacf9b302a146053b5f8dfc0208d01ac93ac0`（PR #22 合并后的本地基线）
-**状态：** W0-02 已提交到本地 `develop`，提交为 `e3f86cc826ce6267164e5656e6b909860ea60fd3`。全量验证通过；Q15 代码审查与聚焦安全扫描均针对该提交及其父提交 `bdfdacf9b302a146053b5f8dfc0208d01ac93ac0`，未发现可执行问题。记录保留一项 CandidateStore 绑定 RED 顺序偏差。远端 `develop` 尚未同步。
+**状态：** W0-02 实现提交为 `e3f86cc826ce6267164e5656e6b909860ea60fd3`，验证记录和 PR 状态已随 `develop` 推送到远端。个人仓库 PR [#23](https://github.com/naodeng/bugmaster/pull/23) 已从 `develop` 指向 `main`，等待 CI 与项目所有者手动审阅/合并；未启用自动合并。代码提交的 Q15 代码审查与聚焦安全扫描均无可执行发现。记录保留一项 CandidateStore 绑定 RED 顺序偏差。
 **运行环境：** Python 3.12；测试依赖位于 `/private/tmp/bugmaster-final-verification-deps`。
 
 ## 方向审查结论
@@ -77,4 +77,4 @@ BugMaster 仍为 Release No-Go：功能清单尚未冻结，业务执行覆盖�
 - Candidate/Oracle 来源、证据来源和审核人身份仍未经认证；`candidate` 仍是本地暂定筛选结果，不能通过 Confirmed Gate。
 - Scope/Oracle 持久化、完整 Action 意图持久化、可信恢复/授权、证据原件存储、Finding 报告与跨记录流水线仍未实现。
 - W0-02 的 Q15 代码/聚焦安全扫描均绑定提交 `e3f86cc826ce6267164e5656e6b909860ea60fd3`，没有可执行发现；如后续改变运行时代码，需对新的最终提交重新扫描。
-- W0-02 运行时代码提交为 `e3f86cc826ce6267164e5656e6b909860ea60fd3`；其后的本地提交只更新本记录和进度矩阵。`origin/develop` 仍为 `10506302c72ef5cb9179f1894c2b609b7ae10162`，本地工作尚未推送。
+- W0-02 运行时代码提交为 `e3f86cc826ce6267164e5656e6b909860ea60fd3`；验证记录已推送到 `origin/develop`。PR #23 当前开放，等待 CI 与项目所有者手动审阅/合并。
