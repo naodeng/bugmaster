@@ -55,9 +55,13 @@ def _normalize_schema_dialects(schema, specification):
         _normalize_schema_dialects(subschema, specification)
 
 
-def _normalize_runtime_schema_ids(schema, base_uri, specification):
+def _normalize_runtime_schema(schema, base_uri, specification):
     if not isinstance(schema, dict):
         return
+    for keyword in _REFERENCE_KEYWORDS:
+        reference = schema.get(keyword)
+        if isinstance(reference, str):
+            schema[keyword] = urljoin(base_uri, reference)
     for subschema in specification.subresources_of(schema):
         if not isinstance(subschema, dict):
             continue
@@ -69,7 +73,7 @@ def _normalize_runtime_schema_ids(schema, base_uri, specification):
         )
         if isinstance(declared_id, str):
             subschema["$id"] = effective_uri
-        _normalize_runtime_schema_ids(subschema, effective_uri, specification)
+        _normalize_runtime_schema(subschema, effective_uri, specification)
 
 
 def _pointer_base_uri(registry, base_uri, pointer):
@@ -309,6 +313,7 @@ def _load_schema_bundle(schemas_directory):
 
     visited_resources = set()
     pointer_target_resources = {}
+    pointer_target_deepcopy_memos = {}
     while pending_resources:
         resource, effective_uri = pending_resources.pop()
         visit_key = (id(resource.contents), effective_uri)
@@ -370,25 +375,53 @@ def _load_schema_bundle(schemas_directory):
                     reference_uri,
                     reference_fragment,
                 )
-                target_cache_key = (resolved_contents_id, target_base_uri)
+                target_cache_key = (
+                    resolved_contents_id,
+                    _schema_id_key(target_base_uri),
+                )
                 if not target_is_schema_resource:
                     target_resource = pointer_target_resources.get(
                         target_cache_key
                     )
 
             if target_resource is None:
-                target_contents = (
-                    deepcopy(resolved.contents)
-                    if pointer_reference and not target_is_schema_resource
-                    else resolved.contents
-                )
+                target_contents = resolved.contents
+                if pointer_reference and not target_is_schema_resource:
+                    target_base_key = _schema_id_key(target_base_uri)
+                    copy_memo = pointer_target_deepcopy_memos.setdefault(
+                        target_base_key, {}
+                    )
+                    target_contents = deepcopy(resolved.contents, copy_memo)
                 _normalize_schema_dialects(target_contents, DRAFT202012)
                 target_resource = Resource.from_contents(
                     target_contents,
                     default_specification=DRAFT202012,
                 )
                 if pointer_reference and not target_is_schema_resource:
-                    pointer_target_resources[target_cache_key] = target_resource
+                    source_resource = Resource.from_contents(
+                        resolved.contents,
+                        default_specification=DRAFT202012,
+                    )
+                    source_resources = list(
+                        _schema_resources(
+                            source_resource,
+                            target_base_uri,
+                            root_base_is_effective=True,
+                        )
+                    )
+                    copied_resources = list(
+                        _schema_resources(
+                            target_resource,
+                            target_base_uri,
+                            root_base_is_effective=True,
+                        )
+                    )
+                    for (source, source_uri), (copied, _) in zip(
+                        source_resources, copied_resources
+                    ):
+                        pointer_target_resources[
+                            (id(source.contents), _schema_id_key(source_uri))
+                        ] = copied
 
             if not pointer_reference and (
                 reference_fragment
@@ -423,7 +456,7 @@ def _load_schema_bundle(schemas_directory):
     runtime_schemas = {}
     for schema_name, schema in schemas.items():
         runtime_schema = deepcopy(schema)
-        _normalize_runtime_schema_ids(
+        _normalize_runtime_schema(
             runtime_schema,
             runtime_schema["$id"],
             DRAFT202012,

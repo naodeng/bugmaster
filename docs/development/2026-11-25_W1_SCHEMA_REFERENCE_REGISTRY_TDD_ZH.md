@@ -366,3 +366,36 @@ PR #21 最终 head `858d6058cc4fcb22dd26e7348739cfec31afddba` 与合并提交 `b
 | Q15 Codex 代码 / 聚焦安全扫描 | 最终 PR head | 扫描结果和精确提交 SHA 记录在 PR 说明后再开放 PR；Codex 审查不是独立真人安全审查 |
 
 完整产品仍为 Release No-Go；50 个基准场景尚未执行。
+
+## 重叠指针目标与运行时引用基址修复（2026-12-02）
+
+对上一轮提交 `bb2b18fc8b41b12addb3a939909c41e2a369e9cd` 的最终 Codex 代码复核和聚焦安全复核发现：多个 JSON Pointer（JSON 指针）指向同一数据字面值或其子对象时，副本可能被分别注册，造成等价 URI 别名失败或嵌套 `$id` 重复；另外，`jsonschema` 运行时在 `if` 子规则和跨资源 `$dynamicRef`（动态引用）下可能沿用调用方基址，与闭包扫描采用的目标基址不一致。
+
+### RED：固定复核发现
+
+- `test_equivalent_pointer_target_alias_reuses_data_target_copy` 复现同一 `default` 字面对象分别通过普通 URI 与等价主机大小写/默认端口 URI 引用时，原始缓存键不一致并触发 `schema-id-duplicate`。将缓存键改为规范化 URI 后该回归通过。
+- `test_overlapping_pointer_targets_reuse_nested_data_resources` 与 `test_overlapping_pointer_targets_reuse_copied_nested_resources` 固定整棵字面值树和嵌套资源被多个指针覆盖的场景。修复前深层重叠用例以 `SchemaRegistryError: schema-id-duplicate` 失败。
+- `test_conditional_subschema_relative_reference_uses_its_id_base` 构造 `if` 子规则声明相对 `$id`，并让子规则引用与父基址下同名但约束相反的 Schema。修复前实例被错误判为有效（父基址资源被运行时选中）。
+- `test_dynamic_anchor_subschema_keeps_target_resource_base` 让另一资源通过 `$dynamicRef`（动态引用）选中无独立 `$id` 的动态锚点子规则；目标资源和调用方各有不同约束的 `child.json`。修复前目标资源约束未生效，实例被错误判为无效。
+- 两项运行时基址回归分别执行：`PYTHONPATH=/private/tmp/bugmaster-final-verification-deps PYTHONDONTWRITEBYTECODE=1 python3.12 -m unittest discover -s tests/unit -p test_schema_registry.py -k conditional_subschema_relative_reference_uses_its_id_base -v` 与相同命令将 `-k` 值替换为 `dynamic_anchor_subschema_keeps_target_resource_base`；修复前均 FAIL。
+
+### GREEN：共享副本并固定运行时基址
+
+- 指针副本缓存使用规范化的有效 URI；同一数据树下的子资源也写入缓存，确保父指针和子指针复用对应副本。对于同一有效基址下的重叠目标，深拷贝（deep copy，递归复制）共用复制记忆表，避免处理顺序不同导致子资源重新生成并重复注册。
+- 构造运行时 Schema（数据结构规则）副本时，沿每个规则的有效 `$id` 基址把相对 `$ref`（引用）和 `$dynamicRef`（动态引用）解析为绝对 URI。该副本与闭包扫描采用同一基址；原始 `const`/`default` 字面数据仍保持不变。
+- 未改变授权、远程获取边界、记录格式或依赖；URI 别名仅按已有规范化规则处理协议、主机大小写和默认端口。
+
+### VERIFY：修复后验证
+
+| 检查 | 命令 / 范围 | 结果 |
+|---|---|---|
+| Schema 注册表定向单测 | `PYTHONPATH=/private/tmp/bugmaster-final-verification-deps PYTHONDONTWRITEBYTECODE=1 python3.12 -m unittest discover -s tests/unit -p test_schema_registry.py -q` | PASS，60/60 |
+| 全量单测与覆盖采集 | `COVERAGE_FILE=/private/tmp/bugmaster-develop-w1-final-v6.coverage PYTHONPATH=/private/tmp/bugmaster-final-verification-deps PYTHONDONTWRITEBYTECODE=1 python3.12 -m coverage run --branch --source=bugmaster_core,scripts -m unittest discover -s tests/unit -q` | PASS，731/731 |
+| 行 / 分支覆盖率 | 从 `/private/tmp/bugmaster-develop-w1-final-v6-coverage.json` 读取 `totals` | PASS，行 3575/3580（99.86%）；分支 1325/1328（99.77%）；分别报告，行覆盖超过 85% 门槛 |
+| 契约 / 安全测试 | `python3.12 -m unittest discover -s tests/contracts -q`；`python3.12 -m unittest discover -s tests/security -q`，使用固定验证依赖目录 | PASS，134/134、1/1 |
+| 目录、基准清单结构与品牌 | `scripts/validate_catalog.py`；`scripts/validate_benchmark.py`；`scripts/check_branding.py`，使用固定验证依赖目录 | PASS；50 个基准场景只检查清单结构，未执行 |
+| 业务质量门禁 | `python3.12 scripts/quality_gate.py --mode check --coverage /private/tmp/bugmaster-develop-w1-final-v6-coverage.json` | NO-GO（预期）：功能清单未冻结、实测功能覆盖不足、核心成功/失败/边界证据缺失；行覆盖门禁已通过 |
+| 差异格式 | `git diff --check` | PASS |
+| Q15 Codex 代码 / 聚焦安全扫描 | 最终 PR head | `bb2b18f` 扫描发现已修复；最终提交 SHA 与精确扫描结果须在 PR 说明中记录后再开放 PR |
+
+完整产品仍为 Release No-Go；本次不代表 50 个基准场景已执行，也不代表独立真人安全审查或完整渗透测试。
