@@ -3,7 +3,7 @@
 **日期：** 2026-12-02
 **分支：** `develop`
 **代码基线：** `bdfdacf9b302a146053b5f8dfc0208d01ac93ac0`（PR #22 合并后的本地基线）
-**状态：** 本地修复、自动化验证及最终 Q15 代码/安全扫描完成；审查对象是基于 `bdfdacf9b302a146053b5f8dfc0208d01ac93ac0` 的未提交差异，无本轮提交 SHA。记录保留一项 CandidateStore 绑定 RED 顺序偏差。
+**状态：** W0-02 已提交到本地 `develop`，提交为 `e3f86cc826ce6267164e5656e6b909860ea60fd3`。全量验证通过；Q15 代码审查与聚焦安全扫描均针对该提交及其父提交 `bdfdacf9b302a146053b5f8dfc0208d01ac93ac0`，未发现可执行问题。记录保留一项 CandidateStore 绑定 RED 顺序偏差。远端 `develop` 尚未同步。
 **运行环境：** Python 3.12；测试依赖位于 `/private/tmp/bugmaster-final-verification-deps`。
 
 ## 方向审查结论
@@ -55,7 +55,7 @@ BugMaster 仍为 Release No-Go：功能清单尚未冻结，业务执行覆盖�
 
 ### VERIFY
 
-所有命令针对本地未提交工作树，基线提交 SHA 为 `bdfdacf9b302a146053b5f8dfc0208d01ac93ac0`。当前改动尚无自身提交 SHA。
+全量测试、覆盖率与静态门禁针对基线 `bdfdacf9b302a146053b5f8dfc0208d01ac93ac0` 上的 W0-02 工作树；改动提交为 `e3f86cc826ce6267164e5656e6b909860ea60fd3`。提交级 Q15 审查将该提交与首个父提交比较。
 
 | 检查 | 结果 | 证据 |
 |---|---|---|
@@ -65,8 +65,8 @@ BugMaster 仍为 Release No-Go：功能清单尚未冻结，业务执行覆盖�
 | 全量契约测试 | PASS | `PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/private/tmp/bugmaster-final-verification-deps python3.12 -m unittest discover -s tests/contracts -q`；137/137。 |
 | 100% 单元行覆盖门禁与 CI 检查 | PASS | `tests/contracts/test_quality_gate.py` 6/6、`tests/unit/test_script_tools.py -k quality_gate` 4/4；99/100 与 18/19 被拒绝，100/100 与 19/19 通过。 |
 | 安全测试 | PASS | `PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/private/tmp/bugmaster-final-verification-deps python3.12 -m unittest discover -s tests/security -q`；1/1。此结果不替代 Q15 安全扫描。 |
-| Q15 代码扫描 | PASS | `codex review --uncommitted`；无可执行发现。针对本地未提交差异，基线 SHA 为 `bdfdacf9b302a146053b5f8dfc0208d01ac93ac0`，本轮无提交 SHA。 |
-| Q15 聚焦安全扫描 | PASS | `codex exec --sandbox read-only --ephemeral ...`；无可执行安全发现；仅检查源码，没有运行测试、服务、浏览器或外部探测。扫描当前未提交差异，基线 SHA 为 `bdfdacf9b302a146053b5f8dfc0208d01ac93ac0`。 |
+| Q15 代码扫描 | PASS | `codex review --commit e3f86cc`；规格与规范双轴均无可执行发现。审查针对 `e3f86cc826ce6267164e5656e6b909860ea60fd3`，父提交为 `bdfdacf9b302a146053b5f8dfc0208d01ac93ac0`；审查回执再次确认单测 754、契约 137、安全测试 1 均通过。 |
+| Q15 聚焦安全扫描 | PASS | `codex exec --sandbox read-only --ephemeral ...`；针对 `e3f86cc826ce6267164e5656e6b909860ea60fd3` 与首个父提交比较，无可执行安全发现。该只读扫描没有运行测试、服务、浏览器或外部探测。 |
 | 品牌 / Catalog / Benchmark 结构 | PASS / PASS / PASS（结构） | `python3.12 scripts/check_branding.py`；`python3.12 scripts/validate_catalog.py`；`python3.12 scripts/validate_benchmark.py`。Benchmark 场景未执行。 |
 | Diff 空白检查 | PASS | `git diff --check`。 |
 | 功能质量门禁 | NO-GO（预期） | `PYTHONPATH=/private/tmp/bugmaster-final-verification-deps python3.12 scripts/quality_gate.py --mode check --coverage /private/tmp/bugmaster-w0-02-final-coverage.json`；原因是功能清单未冻结、业务覆盖未超过 60%、各核心功能缺少 Happy/Negative/Edge 执行证据，不是本切片单测失败。 |
@@ -76,5 +76,5 @@ BugMaster 仍为 Release No-Go：功能清单尚未冻结，业务执行覆盖�
 - 用户确认 Session 采用严格 fail-closed：早期 v1.0 历史若不符合生命周期转换表，读取会被拒绝；不自动迁移、不原地改写。两处本地工作树均无 `.bugmaster` Session 数据，因此当前没有需处理的历史记录；未来若需兼容，必须先制定显式迁移方案。
 - Candidate/Oracle 来源、证据来源和审核人身份仍未经认证；`candidate` 仍是本地暂定筛选结果，不能通过 Confirmed Gate。
 - Scope/Oracle 持久化、完整 Action 意图持久化、可信恢复/授权、证据原件存储、Finding 报告与跨记录流水线仍未实现。
-- 当前未提交 R3 改动的 Q15 代码/聚焦安全扫描均无可执行发现；由于本轮未创建提交，证据绑定到基线 SHA 和当时的未提交差异，尚无本轮提交 SHA。若后续修改或提交，须对对应最终差异/提交重新扫描。
-- 本地 `develop` HEAD 为上述基线；`origin/develop` 仍为 `10506302c72ef5cb9179f1894c2b609b7ae10162`。本轮尚未提交或推送，因此不能声称远端分支已同步。
+- W0-02 的 Q15 代码/聚焦安全扫描均绑定提交 `e3f86cc826ce6267164e5656e6b909860ea60fd3`，没有可执行发现；如后续改变运行时代码，需对新的最终提交重新扫描。
+- W0-02 运行时代码提交为 `e3f86cc826ce6267164e5656e6b909860ea60fd3`；其后的本地提交只更新本记录和进度矩阵。`origin/develop` 仍为 `10506302c72ef5cb9179f1894c2b609b7ae10162`，本地工作尚未推送。

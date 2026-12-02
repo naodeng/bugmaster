@@ -1,11 +1,11 @@
 # BugMaster 工程实施进度矩阵
 
 **更新日期：** 2026-12-02
-**当前状态：** PR #22（W1-03）已于 2026-12-02 合并到 main，合并提交 `bdfdacf`。PR #22 的 GitHub Actions #147 通过：732 项单测（4 项跳过）、134 项契约测试、1 项安全测试；行覆盖 3578/3584（99.83%），分支覆盖 1328/1332（99.70%）。本地 develop 已快进到 `bdfdacf`，远端 `origin/develop` 仍在 PR 头 `10506302`，尚未推送同步。PR #22 的 Codex 代码扫描有精确 head 回执且无可执行发现；PR 正文声称同一 head 的聚焦安全扫描通过，但 GitHub Codex 状态回执的 `security_review.commit_sha` 为空，故该安全扫描仍标为未核实。PR #21 最终 head `858d605` 的扫描回执也未能核实。当前在 develop 执行 W0-02：Oracle v1 字段、Candidate 身份/目标/功能绑定、RFC 3339 时间与 JSON 整数语义、Session 生命周期、100% 单元覆盖门禁和跨契约字段说明已修复；全量单测 754/754、契约 137/137、安全 1/1，行/分支覆盖均为 100%。针对未提交差异的 Q15 代码和聚焦安全扫描均无可执行发现；当前无本轮提交 SHA。CandidateStore 一项 RED 顺序偏差已披露，W0-02 仍为进行中。完整产品仍为 Release No-Go；授权网关、浏览器运行时、双宿主执行和 50 个基准场景均未完成。
+**当前状态：** PR #22（W1-03）已于 2026-12-02 合并到 main，合并提交 `bdfdacf`。PR #22 的 GitHub Actions #147 通过：732 项单测（4 项跳过）、134 项契约测试、1 项安全测试；行覆盖 3578/3584（99.83%），分支覆盖 1328/1332（99.70%）。PR #22 的代码扫描有精确 head 回执且无可执行发现；其聚焦安全扫描回执未绑定 SHA，PR #21 最终 head `858d605` 的扫描回执也未核实。本地 develop 已在 `bdfdacf` 上提交 W0-02：`e3f86cc826ce6267164e5656e6b909860ea60fd3`。W0-02 修复 Oracle v1 字段、Candidate 身份/目标/功能绑定、RFC 3339 时间与 JSON 整数语义、Session 生命周期、100% 单元覆盖门禁和跨契约字段说明；全量单测 754/754、契约 137/137、安全 1/1，行/分支覆盖均为 100%。提交级 Q15 代码审查与聚焦安全扫描均无可执行发现。CandidateStore 一项 RED 顺序偏差已披露；远端 `origin/develop` 尚未同步，W0-02 等待项目所有者决策，尚未开 PR。完整产品仍为 Release No-Go；授权网关、浏览器运行时、双宿主执行和 50 个基准场景均未完成。
 
 ## 仓库审计摘要
 
-- 当前开发工作树：`/Users/inaodeng/.codex/worktrees/w5-scope-action-gateway/bugmaster`，活动分支 `develop`；本地 develop 与 origin/main 为 `bdfdacf9`，origin/develop 为 `10506302`。PR #22 已合并到 main；本地 develop 快进到该合并提交，远端 develop 尚未更新。
+- 当前开发工作树：`/Users/inaodeng/.codex/worktrees/w5-scope-action-gateway/bugmaster`，活动分支 `develop`；本地 develop 包含 PR #22 合并提交 `bdfdacf9`、W0-02 运行时代码提交 `e3f86cc` 和后续验证记录更新。origin/main 为 `bdfdacf9`，origin/develop 为 `10506302`；本地工作尚未推送。
 - GitHub 上游：`AI-Native-QA-Lab/bugmaster`；个人项目 fork：`naodeng/bugmaster`。两者均为公开仓库，当前连接具有管理员权限。
 - 仓库简介与 13 个主题标签的同步、起始提交 cef3cb5 推送到个人 fork，均为早期历史记录；PR #13 合并提交 5c640a21 是治理基线；PR #20 的文档变更不含运行时代码。当前 develop 与远端分支状态见本文件首条仓库记录。
 - 当前代码来源：用户提供的 `/Users/inaodeng/Downloads/bugmaster 2/`（128 个文件）。该 v1.1 基线采用 11 个 Discovery / Validation / Reporting（发现/验证/报告）Skill ID；旧 v1.0 的 `hunt-*` 目录不导入。
@@ -67,7 +67,7 @@
 | W0-02 100% 单元行覆盖门禁 / CI 断言 | PASS（通过） | 定向契约 6/6、单测 4/4；99/100 和 18/19 被拒绝，100/100 与 19/19 通过。本地 gate 与 GitHub `contract` workflow 一致。 |
 | W0-02 全量契约/安全测试 | PASS（通过） | 契约 137/137、安全 1/1；安全测试不替代 Q15 代码/安全扫描。 |
 | W0-02 品牌 / Catalog / Benchmark 结构 | PASS / PASS / PASS（结构） | `check_branding.py`、`validate_catalog.py`、`validate_benchmark.py`；Benchmark 场景本身未执行。 |
-| W0-02 当前未提交改动 Q15 代码/安全扫描 | PASS（通过；未提交差异） | `codex review --uncommitted` 与只读聚焦安全复核均无可执行发现；扫描基于 `bdfdacf9` 的本地未提交差异，尚无本轮提交 SHA。 |
+| W0-02 提交级 Q15 代码/安全扫描 | PASS（通过；精确提交） | `codex review --commit e3f86cc` 与只读聚焦安全复核均无可执行发现；两项扫描均对比提交 `e3f86cc826ce6267164e5656e6b909860ea60fd3` 与父提交 `bdfdacf9b302a146053b5f8dfc0208d01ac93ac0`。 |
 | W0-02 功能质量门禁 | NO-GO（预期） | Feature Inventory 未冻结、业务执行覆盖未超过 60%、各核心功能缺 Happy/Negative/Edge 实际执行证据；产品继续保持 Release No-Go。 |
 | 历史单元测试与覆盖率 | 仅作历史参考 | 早期 PR #10 / Candidate Assessment 整合结果为 474/474、96/96 和 100% 行/分支覆盖；基线与范围均不同于当前 W7 工作树，不作为本轮门禁 |
 | 业务功能覆盖率 >60% | 未达成 | 目前没有真实业务执行证据 |
@@ -82,10 +82,10 @@
 
 ## 计划对齐与执行顺序
 
-1. PR #22 已合并到 main，远端 main 为 `bdfdacf9`；本地 develop 已快进到同一提交，远端 develop 仍为 `10506302`。PR #22 CI 对应 732/4 跳过、134、1 项结果。
-2. W0-01 的既定验收证据已在仓库。W0-02 已定义并实现 Session 状态转换表，修复 CandidateAssessment 的 Oracle v1、完整身份/目标绑定和重复快捷路径；双语契约文档及 TDD 记录已同步。自动化验证通过，当前未提交 R3 改动的 Q15 扫描待完成。
+1. PR #22 已合并到 main，远端 main 为 `bdfdacf9`；本地 develop 在该基线上新增 W0-02 运行时代码提交 `e3f86cc` 及验证记录更新，远端 develop 仍为 `10506302`。PR #22 CI 对应 732/4 跳过、134、1 项结果。
+2. W0-01 的既定验收证据已在仓库。W0-02 已定义并实现 Session 状态转换表，修复 CandidateAssessment 的 Oracle v1、完整身份/目标绑定和重复快捷路径；全量验证及绑定 `e3f86cc` 的 Q15 代码/安全扫描均通过。TDD 顺序偏差见审查记录；等待项目所有者在 develop 上决定是否进入 PR 流程。
 3. 计划顺序存在一处需显式处理的历史差异：W1-02、W1-03 已合并，而任务清单仍将 W1-01 列为二者的依赖且 W1-01 尚未整体验收。不得把 W1-02/03 的完成误记为 W1-01 完成；在 W1-01 关闭前，要核对其剩余范围和依赖边，不扩展 Q1–Q17 范围。
 4. W5-01 的可信审批来源尚未解决，can_dispatch() 继续对所有风险等级拒绝；依赖该来源的 W5-02/W6-01 暂停。W10-02 本轮仅补充调研映射，工具未安装、Browser Case（浏览器用例）未运行；双宿主实测仍等 W5-02、W7-02、W9-02。
 5. 后续每个 PR（拉取请求）先由 Codex 按 Q15 完成代码扫描；R2/R3 改动对同一提交另做 Codex 安全扫描，再由项目所有者确认并手动合并。若具体工作有独立真人审查要求，先列出对象、依据和影响单独讨论；Q16（公开发行双人授权）仍由两名不同真人执行。
-6. 每次只推进一个工作切片。W0-02 关账前完成定向与全量验证、独立复审、准确提交上的 Q15 代码/安全扫描，并按已授权的分支流程处理远端 develop 与 main 同步；随后再进入 W1-01。所有已验证、待执行和历史证据分开记录。
+6. 每次只推进一个工作切片。W0-02 的定向与全量验证、独立复审及准确提交上的 Q15 代码/安全扫描已完成；项目所有者决定开 PR 后，按 develop→main 流程处理。PR 合并并将 develop 快进到最新 main 后，再开始 W1-01。所有已验证、待执行和历史证据分开记录。
 
