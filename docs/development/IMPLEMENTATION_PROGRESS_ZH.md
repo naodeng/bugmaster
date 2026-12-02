@@ -1,7 +1,7 @@
 # BugMaster 工程实施进度矩阵
 
 **更新日期：** 2026-12-02
-**当前状态：** PR #22（W1-03）已于 2026-12-02 合并到 main，合并提交 `bdfdacf`。PR #22 的 GitHub Actions #147 通过：732 项单测（4 项跳过）、134 项契约测试、1 项安全测试；行覆盖 3578/3584（99.83%），分支覆盖 1328/1332（99.70%）。PR #22 的代码扫描有精确 head 回执且无可执行发现；其聚焦安全扫描回执未绑定 SHA，PR #21 最终 head `858d605` 的扫描回执也未核实。W0-02 运行时代码提交为 `e3f86cc826ce6267164e5656e6b909860ea60fd3`，验证记录和 PR 状态已推送到 `origin/develop`。个人仓库 PR [#23](https://github.com/naodeng/bugmaster/pull/23) 已指向 `main`，等待 CI 与项目所有者手动审阅/合并；未启用自动合并。W0-02 修复 Oracle v1 字段、Candidate 身份/目标/功能绑定、RFC 3339 时间与 JSON 整数语义、Session 生命周期、100% 单元覆盖门禁和跨契约字段说明；全量单测 754/754、契约 137/137、安全 1/1，行/分支覆盖均为 100%。提交级 Q15 代码审查与聚焦安全扫描均无可执行发现。CandidateStore 一项 RED 顺序偏差已披露。完整产品仍为 Release No-Go；授权网关、浏览器运行时、双宿主执行和 50 个基准场景均未完成。
+**当前状态：** PR #22（W1-03）已于 2026-12-02 合并到 main，合并提交 `bdfdacf`。PR #22 的 GitHub Actions #147 通过：732 项单测（4 项跳过）、134 项契约测试、1 项安全测试；行覆盖 3578/3584（99.83%），分支覆盖 1328/1332（99.70%）。PR #22 的代码扫描有精确 head 回执且无可执行发现；其聚焦安全扫描回执未绑定 SHA，PR #21 最终 head `858d605` 的扫描回执也未核实。W0-02 运行时代码提交包括初始修复 `e3f86cc` 和 review finding 修复 `7aa92b1`；更新记录后推送到 `origin/develop`。个人仓库 PR [#23](https://github.com/naodeng/bugmaster/pull/23) 已指向 `main`，等待新的 CI 与项目所有者手动审阅/合并；未启用自动合并。最终 Q15 复核曾发现一项 P2，已按 RED/GREEN 修复，最终复扫待完成。修复后的全量单测 755/755、契约 137/137、安全 1/1，行/分支覆盖均为 100%（3608/3608、1346/1346）。CandidateStore 另一项 RED 顺序偏差仍已披露。完整产品仍为 Release No-Go；授权网关、浏览器运行时、双宿主执行和 50 个基准场景均未完成。
 
 ## 仓库审计摘要
 
@@ -61,13 +61,13 @@
 | W1-03 PR #22 CI（持续集成）验证 | PASS（通过） | PR #22 最终 head `10506302`，GitHub Actions #147：单测 732 项（4 项跳过）、契约 134/134、安全 1/1；行覆盖 99.83%、分支覆盖 99.70%。
 | W1-03 Q15 Codex 扫描证据 | 部分核实 | PR #22 代码扫描针对 `10506302` 且无可执行发现；PR 正文声称聚焦安全扫描通过，但 GitHub 状态回执没有安全扫描 commit SHA。PR #21 最终 head 扫描回执同样未核实。 |
 | W1-03 Release Gate（发布门禁） | NO-GO（预期） | 真实功能清单未冻结、功能执行覆盖未超过 60%、核心功能 Happy/Negative/Edge（成功/失败/边界）实际证据缺失；50 个 Benchmark（基准评测）场景未执行。 |
-| W0-02 定向 Oracle / Session TDD | PASS（通过；另有一项 TDD 顺序偏差已记录） | Candidate Assessment 单测 71/71、Assessment Schema 契约 14/14、Candidate Schema 契约 14/14、SessionStore 134/134、MetadataStore 86/86；包含 Oracle v1、featureRef、RFC 3339 时间、JSON 整数语义和 Session 转换回归。RED/GREEN 与偏差说明见 [W0-02 跨契约审查与 TDD 记录](2026-12-02_W0_CROSS_CONTRACT_REVIEW_ZH.md)。 |
-| W0-02 全量单元测试 | PASS（通过） | Python 3.12，754 项；覆盖数据 `/private/tmp/bugmaster-w0-02-final.coverage`。 |
-| W0-02 行/分支覆盖 | PASS（通过，100% / 100%） | `bugmaster_core` + `scripts`：3607/3607 条语句、1346/1346 条分支。完整结果见 W0-02 TDD 记录。 |
+| W0-02 定向 Oracle / Session TDD | PASS（通过；两项 TDD 顺序问题已记录） | Candidate Assessment 单测最新 72/72、Assessment Schema 契约 14/14、Candidate Schema 契约 14/14、SessionStore 134/134、MetadataStore 86/86；新增 invalid `featureRef` review-event RED/GREEN 回归。详见 [W0-02 跨契约审查与 TDD 记录](2026-12-02_W0_CROSS_CONTRACT_REVIEW_ZH.md)。 |
+| W0-02 全量单元测试 | PASS（通过） | Python 3.12，755 项；覆盖数据 `/private/tmp/bugmaster-w0-02-pr23-final.coverage`。 |
+| W0-02 行/分支覆盖 | PASS（通过，100% / 100%） | `bugmaster_core` + `scripts`：3608/3608 条语句、1346/1346 条分支。完整结果见 W0-02 TDD 记录。 |
 | W0-02 100% 单元行覆盖门禁 / CI 断言 | PASS（通过） | 定向契约 6/6、单测 4/4；99/100 和 18/19 被拒绝，100/100 与 19/19 通过。本地 gate 与 GitHub `contract` workflow 一致。 |
 | W0-02 全量契约/安全测试 | PASS（通过） | 契约 137/137、安全 1/1；安全测试不替代 Q15 代码/安全扫描。 |
 | W0-02 品牌 / Catalog / Benchmark 结构 | PASS / PASS / PASS（结构） | `check_branding.py`、`validate_catalog.py`、`validate_benchmark.py`；Benchmark 场景本身未执行。 |
-| W0-02 提交级 Q15 代码/安全扫描 | PASS（通过；精确提交） | `codex review --commit e3f86cc` 与只读聚焦安全复核均无可执行发现；两项扫描均对比提交 `e3f86cc826ce6267164e5656e6b909860ea60fd3` 与父提交 `bdfdacf9b302a146053b5f8dfc0208d01ac93ac0`。完整 PR diff 的双轴审查与安全扫描结果见 PR #23。 |
+| W0-02 提交级 Q15 代码/安全扫描 | PASS（通过） | PR diff 复核在 head `05a5326` 找到一项 P2，已按 RED/GREEN 在提交 `7aa92b1` 修复；修复后完整 PR diff 的代码/安全复扫结果见 PR #23。 |
 | W0-02 功能质量门禁 | NO-GO（预期） | Feature Inventory 未冻结、业务执行覆盖未超过 60%、各核心功能缺 Happy/Negative/Edge 实际执行证据；产品继续保持 Release No-Go。 |
 | 历史单元测试与覆盖率 | 仅作历史参考 | 早期 PR #10 / Candidate Assessment 整合结果为 474/474、96/96 和 100% 行/分支覆盖；基线与范围均不同于当前 W7 工作树，不作为本轮门禁 |
 | 业务功能覆盖率 >60% | 未达成 | 目前没有真实业务执行证据 |
@@ -83,7 +83,7 @@
 ## 计划对齐与执行顺序
 
 1. PR #22 已合并到 main，远端 main 为 `bdfdacf9`；W0-02 运行时代码提交 `e3f86cc` 与验证记录已推送到 develop。PR #23 从 develop 指向 main。PR #22 CI 对应 732/4 跳过、134、1 项结果。
-2. W0-01 的既定验收证据已在仓库。W0-02 已定义并实现 Session 状态转换表，修复 CandidateAssessment 的 Oracle v1、完整身份/目标绑定和重复快捷路径；全量验证及绑定 `e3f86cc` 的 Q15 代码/安全扫描均通过，完整 PR diff 的双轴审查也已通过。TDD 顺序偏差见审查记录；PR #23 等待 CI 和项目所有者手动审阅/合并。
+2. W0-01 的既定验收证据已在仓库。W0-02 已定义并实现 Session 状态转换表，修复 CandidateAssessment 的 Oracle v1、完整身份/目标绑定、重复快捷路径和 `append_review_event()` featureRef 校验。全量验证通过；最终 PR diff 复核发现的一项 P2 已修复，修复后 Q15 代码/安全扫描通过。PR #23 等待新的 CI 和项目所有者手动审阅/合并。
 3. 计划顺序存在一处需显式处理的历史差异：W1-02、W1-03 已合并，而任务清单仍将 W1-01 列为二者的依赖且 W1-01 尚未整体验收。不得把 W1-02/03 的完成误记为 W1-01 完成；在 W1-01 关闭前，要核对其剩余范围和依赖边，不扩展 Q1–Q17 范围。
 4. W5-01 的可信审批来源尚未解决，can_dispatch() 继续对所有风险等级拒绝；依赖该来源的 W5-02/W6-01 暂停。W10-02 本轮仅补充调研映射，工具未安装、Browser Case（浏览器用例）未运行；双宿主实测仍等 W5-02、W7-02、W9-02。
 5. 后续每个 PR（拉取请求）先由 Codex 按 Q15 完成代码扫描；R2/R3 改动对同一提交另做 Codex 安全扫描，再由项目所有者确认并手动合并。若具体工作有独立真人审查要求，先列出对象、依据和影响单独讨论；Q16（公开发行双人授权）仍由两名不同真人执行。

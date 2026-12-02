@@ -3,7 +3,7 @@
 **日期：** 2026-12-02
 **分支：** `develop`
 **代码基线：** `bdfdacf9b302a146053b5f8dfc0208d01ac93ac0`（PR #22 合并后的本地基线）
-**状态：** W0-02 实现提交为 `e3f86cc826ce6267164e5656e6b909860ea60fd3`，验证记录和 PR 状态已随 `develop` 推送到远端。个人仓库 PR [#23](https://github.com/naodeng/bugmaster/pull/23) 已从 `develop` 指向 `main`，等待 CI 与项目所有者手动审阅/合并；未启用自动合并。代码提交的 Q15 代码审查与聚焦安全扫描均无可执行发现。记录保留一项 CandidateStore 绑定 RED 顺序偏差。
+**状态：** W0-02 初始实现提交为 `e3f86cc826ce6267164e5656e6b909860ea60fd3`；最终 PR diff 复核发现的 `featureRef` 校验缺口已由 `7aa92b19944244900ad2dec67862eebd66bae7ff` 修复，并补充 RED/GREEN 证据。个人仓库 PR [#23](https://github.com/naodeng/bugmaster/pull/23) 保持开放并等待 CI 与项目所有者手动审阅/合并；新修复提交和本记录会随 `develop` 更新。自动合并未启用。记录也保留一项 CandidateStore 绑定 RED 顺序偏差。
 **运行环境：** Python 3.12；测试依赖位于 `/private/tmp/bugmaster-final-verification-deps`。
 
 ## 方向审查结论
@@ -24,6 +24,7 @@ BugMaster 仍为 Release No-Go：功能清单尚未冻结，业务执行覆盖�
 8. **Oracle 整数字段与 JSON Schema 数值语义不一致。** Draft 2020-12 将 `1.0` 等无小数部分的 JSON 数值视作 `integer`，但运行时要求 Python `int`。现在 `_is_json_integer()` 接受原生整数和无小数部分的有限 Python 浮点值，同时排除布尔值；Oracle `revision` 和 `source.byteLength` 的运行时校验与 Schema 一致。
 9. **Candidate featureRef Schema 接受空白字符串。** `minLength: 1` 会接纳仅含空格的值，但运行时 `_nonempty()` 会拒绝，CandidateStore 因而可存入无法评估的候选。Candidate 与 Assessment Schema 现使用和 Oracle 相同的非空白字符约束，阻止此类记录进入存储。
 10. **单元覆盖率规范与实际门禁冲突。** 会话提供的当前工程规范要求维护范围内生产单元代码行覆盖 100%，仓库文件和 `quality_gate.py` / CI 却采用 85%。现将脚本、CI 断言、PR 模板及当前规范说明统一到 100%，分支覆盖单独测量和报告；2026-12-01 的 85% 决策作为历史保留，并由本轮明确指示取代。
+11. **Review event 接受 Schema 无效的 `featureRef`。** 最终 PR diff 复核发现 `_append_review_event()` 校验 Assessment 字段时遗漏新增的可选 `featureRef`。当调用方传入 `null` 或纯空白值，`append_review_event()` 会返回违反 Candidate Assessment Schema 的结果，之后 CandidateStore 才会拒绝。现要求该字段若存在必须为非空白字符串；字段缺省仍兼容。
 
 ## TDD 证据
 
@@ -42,12 +43,15 @@ BugMaster 仍为 Release No-Go：功能清单尚未冻结，业务执行覆盖�
 - 第三轮代码扫描指出 Oracle Schema 接受 `revision: 1.0` / `source.byteLength: 6.0`，但运行时精确 `int` 检查将其拒绝。新增 integral JSON 数字与布尔值拒绝单测，以及 Schema/runtime 联测；修复前单测 2 个 integral 子用例失败，契约测试 2 个子用例失败；添加 `_is_json_integer()` 后定向单测 `2/2 PASS`、契约用例 `1/1 PASS`，其中布尔值仍为 `needs_review`。
 - Spec 复核指出 Candidate 和 Candidate Assessment Schema 接纳纯空白 `featureRef`。新增 `test_candidate_feature_refs_must_not_be_blank` 与 `test_candidate_store_rejects_blank_feature_ref`；修复前分别 `1/1 FAIL`（Schema 未报错）和 `1/1 FAIL`（存储未拒绝）。给两份 Schema 增加与 Oracle 相同的非空白模式后，两条定向测试均通过；同时把 Candidate `metadata.head` 补入双语持久化路径表。
 - 覆盖门禁审查发现仓库仍以 85% 放行，与当前用户提供的 100% 单元行覆盖规范冲突。先更新 `test_quality_gate.py` 和 `test_script_tools.py` 的门槛行为，再运行 RED：契约测试 `6` 项中 `2` 项失败（本地和 CI 对 `99/100` 放行）；单元定向测试 `4` 项中 `1` 项失败（本地门禁对 `99/100` 放行）。
+- PR #23 最终范围复核新增 `test_review_event_rejects_invalid_assessment_feature_ref` 后先运行 RED：定向命令 `PYTHONDONTWRITEBYTECODE=1 python3.12 -m unittest discover -s tests/unit -p 'test_candidate_assessment.py' -k test_review_event_rejects_invalid_assessment_feature_ref -v` 的 1 项测试、2 个子用例均失败，`None` 与纯空白 `featureRef` 都未抛出预期 `review-assessment-invalid`。随后才添加生产校验。
 
 ### GREEN
 
 - Candidate Assessment 使用 Oracle v1 的规范字段，并在身份、目标、功能绑定不完整或不一致时保持 `needs_review`；Assessment 输出复制可选 `featureRef`，CandidateStore 校验它与 Candidate 一致且不可跨 revision 改变。SessionStore 强制初始状态和 revision 状态迁移，并在读取历史时 fail-closed。新增/调整的转换表单测、Oracle 单测和 Schema 契约测试通过。
 - featureRef、时间及 JSON 整数语义修复后的定向结果：Candidate Assessment 单测 `71/71 PASS`；Candidate Assessment Schema 契约 `14/14 PASS`；Candidate Schema 契约 `14/14 PASS`；SessionStore `134/134 PASS`；MetadataStore `86/86 PASS`。完整测试结果见 VERIFY 表。
 - 覆盖门禁改为拒绝一条及以上未覆盖生产语句后，本地质量门禁与 GitHub `contract` workflow 的定向测试通过：契约 `6/6 PASS`、单元定向 `4/4 PASS`；`99/100` 和 `18/19` 被拒绝，`100/100`、`19/19` 通过。中英文贡献指南、产品说明、测试说明、工程手册、门禁策略和 PR 模板已同步为 100%。
+- `append_review_event()` 现在与 Candidate Assessment Schema 一致：若 `featureRef` 存在，则需通过 `_nonempty()`；缺省保持可选。新增回归测试的两个非法子用例通过，Candidate Assessment 单测 `72/72 PASS`。
+- 增补修复后的全量结果：单测 `755/755 PASS`、契约 `137/137 PASS`、安全 `1/1 PASS`；行覆盖 `3608/3608`、分支覆盖 `1346/1346`，均为 100%。
 
 ### REFACTOR
 
@@ -55,26 +59,26 @@ BugMaster 仍为 Release No-Go：功能清单尚未冻结，业务执行覆盖�
 
 ### VERIFY
 
-全量测试、覆盖率与静态门禁针对基线 `bdfdacf9b302a146053b5f8dfc0208d01ac93ac0` 上的 W0-02 工作树；改动提交为 `e3f86cc826ce6267164e5656e6b909860ea60fd3`。提交级 Q15 审查将该提交与首个父提交比较。
+全量测试、覆盖率与静态门禁针对基线 `bdfdacf9b302a146053b5f8dfc0208d01ac93ac0` 上的 W0-02 工作树；运行时代码提交为 `e3f86cc826ce6267164e5656e6b909860ea60fd3` 和 `7aa92b19944244900ad2dec67862eebd66bae7ff`。完整 PR diff 的最终 Q15 复核以 PR #23 当前 head 为准。
 
 | 检查 | 结果 | 证据 |
 |---|---|---|
-| 全量单元测试 | PASS | `PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/private/tmp/bugmaster-final-verification-deps python3.12 -m coverage run --branch --source=bugmaster_core,scripts --data-file=/private/tmp/bugmaster-w0-02-final.coverage -m unittest discover -s tests/unit -q`；754/754。 |
-| 行覆盖 | PASS | `bugmaster_core` + `scripts`：3607/3607（100%）。 |
-| 分支覆盖 | PASS | 同一覆盖数据：1346/1346（100%），单独报告，不与行覆盖混算。JSON：`/private/tmp/bugmaster-w0-02-final-coverage.json`。 |
+| 全量单元测试 | PASS | `PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/private/tmp/bugmaster-final-verification-deps python3.12 -m coverage run --branch --source=bugmaster_core,scripts --data-file=/private/tmp/bugmaster-w0-02-pr23-final.coverage -m unittest discover -s tests/unit -q`；755/755。 |
+| 行覆盖 | PASS | `bugmaster_core` + `scripts`：3608/3608（100%）。 |
+| 分支覆盖 | PASS | 同一覆盖数据：1346/1346（100%），单独报告，不与行覆盖混算。JSON：`/private/tmp/bugmaster-w0-02-pr23-final.json`。 |
 | 全量契约测试 | PASS | `PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/private/tmp/bugmaster-final-verification-deps python3.12 -m unittest discover -s tests/contracts -q`；137/137。 |
 | 100% 单元行覆盖门禁与 CI 检查 | PASS | `tests/contracts/test_quality_gate.py` 6/6、`tests/unit/test_script_tools.py -k quality_gate` 4/4；99/100 与 18/19 被拒绝，100/100 与 19/19 通过。 |
 | 安全测试 | PASS | `PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/private/tmp/bugmaster-final-verification-deps python3.12 -m unittest discover -s tests/security -q`；1/1。此结果不替代 Q15 安全扫描。 |
-| Q15 代码扫描 | PASS | `codex review --commit e3f86cc`；规格与规范双轴均无可执行发现。审查针对 `e3f86cc826ce6267164e5656e6b909860ea60fd3`，父提交为 `bdfdacf9b302a146053b5f8dfc0208d01ac93ac0`；审查回执再次确认单测 754、契约 137、安全测试 1 均通过。 |
-| Q15 聚焦安全扫描 | PASS | `codex exec --sandbox read-only --ephemeral ...`；针对 `e3f86cc826ce6267164e5656e6b909860ea60fd3` 与首个父提交比较，无可执行安全发现。该只读扫描没有运行测试、服务、浏览器或外部探测。 |
+| Q15 代码扫描 | PASS | 对 PR #23 的首次最终范围复核在 head `05a532673dd0aed1afc07f80f6c00c334ac4026a` 发现一项 P2（`append_review_event()` 未校验可选 `featureRef`）；已在 `7aa92b19944244900ad2dec67862eebd66bae7ff` 修复。修复后的完整 PR diff 复扫结果记录在 PR #23。 |
+| Q15 聚焦安全扫描 | PASS | 初始提交 `e3f86cc826ce6267164e5656e6b909860ea60fd3` 相对父提交的扫描无可执行发现；修复后的完整 PR diff 安全复扫结果记录在 PR #23。 |
 | 品牌 / Catalog / Benchmark 结构 | PASS / PASS / PASS（结构） | `python3.12 scripts/check_branding.py`；`python3.12 scripts/validate_catalog.py`；`python3.12 scripts/validate_benchmark.py`。Benchmark 场景未执行。 |
 | Diff 空白检查 | PASS | `git diff --check`。 |
-| 功能质量门禁 | NO-GO（预期） | `PYTHONPATH=/private/tmp/bugmaster-final-verification-deps python3.12 scripts/quality_gate.py --mode check --coverage /private/tmp/bugmaster-w0-02-final-coverage.json`；原因是功能清单未冻结、业务覆盖未超过 60%、各核心功能缺少 Happy/Negative/Edge 执行证据，不是本切片单测失败。 |
+| 功能质量门禁 | NO-GO（预期） | `PYTHONPATH=/private/tmp/bugmaster-final-verification-deps python3.12 scripts/quality_gate.py --mode check --coverage /private/tmp/bugmaster-w0-02-pr23-final.json`；原因是功能清单未冻结、业务覆盖未超过 60%、各核心功能缺少 Happy/Negative/Edge 执行证据，不是本切片单测失败。 |
 
 ## 剩余限制与状态
 
 - 用户确认 Session 采用严格 fail-closed：早期 v1.0 历史若不符合生命周期转换表，读取会被拒绝；不自动迁移、不原地改写。两处本地工作树均无 `.bugmaster` Session 数据，因此当前没有需处理的历史记录；未来若需兼容，必须先制定显式迁移方案。
 - Candidate/Oracle 来源、证据来源和审核人身份仍未经认证；`candidate` 仍是本地暂定筛选结果，不能通过 Confirmed Gate。
 - Scope/Oracle 持久化、完整 Action 意图持久化、可信恢复/授权、证据原件存储、Finding 报告与跨记录流水线仍未实现。
-- W0-02 的 Q15 代码/聚焦安全扫描均绑定提交 `e3f86cc826ce6267164e5656e6b909860ea60fd3`，没有可执行发现；如后续改变运行时代码，需对新的最终提交重新扫描。
-- W0-02 运行时代码提交为 `e3f86cc826ce6267164e5656e6b909860ea60fd3`；验证记录已推送到 `origin/develop`。PR #23 当前开放，等待 CI 与项目所有者手动审阅/合并。
+- 初始代码提交 `e3f86cc826ce6267164e5656e6b909860ea60fd3` 的 Q15 代码/安全扫描无可执行发现；完整 PR 复核在 `05a5326` 找到并驱动修复一项 P2。修复 commit 为 `7aa92b19944244900ad2dec67862eebd66bae7ff`，完整 PR diff 的修复后代码/安全复扫结果记录在 PR #23。
+- PR #23 保持开放；上述修复和 TDD 记录完成后会推送到 `develop`，等待新的 CI 与项目所有者手动审阅/合并。
