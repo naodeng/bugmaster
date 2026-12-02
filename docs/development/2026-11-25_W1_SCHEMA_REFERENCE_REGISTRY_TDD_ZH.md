@@ -399,3 +399,37 @@ PR #21 最终 head `858d6058cc4fcb22dd26e7348739cfec31afddba` 与合并提交 `b
 | Q15 Codex 代码 / 聚焦安全扫描 | 最终 PR head | `bb2b18f` 扫描发现已修复；最终提交 SHA 与精确扫描结果须在 PR 说明中记录后再开放 PR |
 
 完整产品仍为 Release No-Go；本次不代表 50 个基准场景已执行，也不代表独立真人安全审查或完整渗透测试。
+
+## 85% 覆盖率门禁拒绝无效计数（2026-12-02）
+
+Codex 代码审查针对提交 `ca8793b` 发现 P2：行覆盖率门禁只比较比例，没有验证报告计数是否可能；损坏或伪造的 `coverage.json` 若声称覆盖行数大于语句总数（例如 100/1），本地质量门禁和 CI 都会错误放行。该输入是通过命令行参数提供的质量证据，必须在使用比例前 fail-closed（遇到无效数据即拒绝）。
+
+### RED：复现不可能的覆盖报告
+
+- 新增 `test_quality_gate_rejects_invalid_coverage_counts`，覆盖 `100/1`、负覆盖行、零语句分母和字符串计数。修复前 `100/1` 被接受，负覆盖行和零分母没有被识别为无效；字符串计数触发 `TypeError`，未返回明确门禁原因。
+- 在 `test_contract_workflow_rejects_empty_or_incomplete_coverage` 中增加 CI 子进程回归。修复前 `run_gate(100, 1)` 和布尔计数 `run_gate(True, 1)` 都以退出码 0 放行。
+- RED 命令：`PYTHONPATH=/private/tmp/bugmaster-final-verification-deps PYTHONDONTWRITEBYTECODE=1 python3.12 -m unittest discover -s tests/unit -p test_script_tools.py -k invalid_coverage_counts -v`；CI 回归用同一环境运行 `python3.12 -m unittest discover -s tests/contracts -p test_quality_gate.py -k contract_workflow -v`。修复前均 FAIL（用例完整结果含预期失败/类型错误）。
+
+### GREEN：先验证计数，再比较比例
+
+- `scripts/quality_gate.py` 只接受对象形状的报告、对象形状的 `totals`、严格整数计数、正的语句总数及 `0 <= covered_lines <= num_statements`；其余均返回 `unit-line-coverage-report-invalid`，不参与百分比比较。
+- `.github/workflows/contract.yml` 的 CI（持续集成）覆盖率断言同步拒绝非整数、零分母和超范围计数；85% 整数交叉相乘阈值保持不变。
+
+### REFACTOR：统一两处门禁边界
+
+- 本地门禁与 CI 使用相同计数不变量；不新增依赖，不改变行覆盖率的 85% 门槛、分支覆盖报告或业务功能门禁。
+
+### VERIFY：修复后验证
+
+| 检查 | 命令 / 范围 | 结果 |
+|---|---|---|
+| 覆盖门禁定向单测 | `python3.12 -m unittest discover -s tests/unit -p test_script_tools.py -k quality_gate -q`，使用固定验证依赖目录 | PASS，4/4；包含无效计数、84% 拒绝与 85% 接受 |
+| CI 覆盖门禁契约测试 | `python3.12 -m unittest discover -s tests/contracts -p test_quality_gate.py -q`，使用固定验证依赖目录 | PASS，5/5；100/1 与布尔计数非零退出 |
+| 全量单测与覆盖采集 | `COVERAGE_FILE=/private/tmp/bugmaster-develop-w1-final-v7.coverage PYTHONPATH=/private/tmp/bugmaster-final-verification-deps PYTHONDONTWRITEBYTECODE=1 python3.12 -m coverage run --branch --source=bugmaster_core,scripts -m unittest discover -s tests/unit -q` | PASS，732/732 |
+| 行 / 分支覆盖率 | 从 `/private/tmp/bugmaster-develop-w1-final-v7-coverage.json` 读取 `totals` | PASS，行 3578/3584（99.83%）；分支 1328/1332（99.70%）；行覆盖高于 85% 门槛 |
+| 契约 / 安全测试 | `python3.12 -m unittest discover -s tests/contracts -q`；`python3.12 -m unittest discover -s tests/security -q`，使用固定验证依赖目录 | PASS，134/134、1/1 |
+| 目录、基准清单结构与品牌 | `scripts/validate_catalog.py`；`scripts/validate_benchmark.py`；`scripts/check_branding.py`，使用固定验证依赖目录 | PASS；50 个基准场景只检查清单结构，未执行 |
+| 业务质量门禁 | `python3.12 scripts/quality_gate.py --mode check --coverage /private/tmp/bugmaster-develop-w1-final-v7-coverage.json` | NO-GO（预期）：功能清单未冻结、实测功能覆盖不足、核心场景证据缺失；85% 行覆盖检查通过 |
+| 最终 Q15 代码 / 聚焦安全扫描 | 最终 PR head | 必须对包含该修复的精确 SHA 完成；扫描回执和 SHA 写入 PR 说明后再开放 PR |
+
+这项 Codex Q15 复核不是独立真人安全审查；本切片也没有执行 50 个基准场景。

@@ -71,6 +71,8 @@ class WorkflowCoverageGateTests(unittest.TestCase):
 
         self.assertEqual(run_gate(85,100).returncode,0)
         self.assertEqual(run_gate(17,20).returncode,0)
+        self.assertNotEqual(run_gate(100,1).returncode,0)
+        self.assertNotEqual(run_gate(True,1).returncode,0)
         incomplete=run_gate(84,100)
         self.assertNotEqual(incomplete.returncode,0)
         self.assertIn("'bugmaster_core/example.py': [12]",incomplete.stderr)
