@@ -136,6 +136,23 @@ class MetadataStoreTests(unittest.TestCase):
         with self.assertRaises(self.api.MetadataStoreError):
             self.candidates.create(document)
 
+    def test_candidate_feature_ref_cannot_change_across_revisions(self):
+        first = candidate_document(decision="candidate")
+        first["featureRef"] = "F-ORDER-IDEMPOTENCY"
+        first["candidateAssessment"]["featureRef"] = first["featureRef"]
+        self.candidates.create(first)
+
+        second = candidate_document(revision=2, decision="candidate")
+        second["featureRef"] = "F-PAYMENTS-REFUND"
+        second["candidateAssessment"]["featureRef"] = second["featureRef"]
+
+        with self.assertRaisesRegex(
+            self.api.MetadataStoreError, "Candidate identity cannot change across revisions"
+        ):
+            self.candidates.append_revision(second, expected_revision=1)
+
+        self.assertEqual(self.candidates.read_latest("CF-001"), first)
+
     def test_candidate_store_rejects_noncanonical_oracle_and_evidence_ids(self):
         invalid_oracle = candidate_document()
         invalid_oracle["oracleRef"] = "oracle-001"
@@ -486,6 +503,25 @@ class MetadataStoreTests(unittest.TestCase):
             document["identity"] = identity
             with self.assertRaises(self.api.MetadataStoreError):
                 self.candidates.create(document)
+
+    def test_candidate_assessment_feature_ref_must_match_candidate(self):
+        document = candidate_document()
+        document["featureRef"] = "F-ORDER-IDEMPOTENCY"
+        document["candidateAssessment"]["featureRef"] = "F-PAYMENTS-REFUND"
+
+        with self.assertRaises(self.api.MetadataStoreError):
+            self.candidates.create(document)
+
+        document["candidateAssessment"]["featureRef"] = "F-ORDER-IDEMPOTENCY"
+        self.assertEqual(self.candidates.create(document), document)
+
+    def test_candidate_store_rejects_blank_feature_ref(self):
+        document = candidate_document()
+        document["featureRef"] = "   "
+        document["candidateAssessment"]["featureRef"] = "   "
+
+        with self.assertRaises(self.api.MetadataStoreError):
+            self.candidates.create(document)
 
     def test_duplicate_candidate_cannot_reference_itself(self):
         document = candidate_document(decision="duplicate")

@@ -1,13 +1,13 @@
 # BugMaster 工程实施进度矩阵
 
-**更新日期：** 2026-11-26
-**当前状态：** PR（拉取请求）#15–#20 均已合并；PR #21 是 W1-03 实现。五条 Codex Review（代码审查）P2 意见、一项 Spec（方案）复核缺口和后续完整分支复核发现的 URI 错误类型问题，均已在 `develop` 修复；最新修复提交 `8ad7683` 的验证为 681 项单测、134 项契约测试、1 项安全测试及 100% 行/分支覆盖率通过。针对修复提交的 Codex 代码扫描无可执行发现；Q15 Codex 安全扫描仍待完成，完成前不合并 PR、不启动下一片。W5-01 仍保持 fail-closed（失败时保持阻断），`can_dispatch()` 对所有风险等级拒绝；W7 证据原件存储、可信来源适配器、浏览器运行时和真实基准评测仍未完成；完整产品仍为 Release No-Go（暂不发布）。
+**更新日期：** 2026-12-02
+**当前状态：** PR #22（W1-03）已于 2026-12-02 合并到 main，合并提交 `bdfdacf`。PR #22 的 GitHub Actions #147 通过：732 项单测（4 项跳过）、134 项契约测试、1 项安全测试；行覆盖 3578/3584（99.83%），分支覆盖 1328/1332（99.70%）。PR #22 的代码扫描有精确 head 回执且无可执行发现；其聚焦安全扫描回执未绑定 SHA，PR #21 最终 head `858d605` 的扫描回执也未核实。W0-02 运行时代码提交包括初始修复 `e3f86cc` 和 review finding 修复 `7aa92b1`；更新记录后推送到 `origin/develop`。个人仓库 PR [#23](https://github.com/naodeng/bugmaster/pull/23) 已指向 `main`，等待新的 CI 与项目所有者手动审阅/合并；未启用自动合并。最终 Q15 复核曾发现一项 P2，已按 RED/GREEN 修复，最终复扫待完成。修复后的全量单测 755/755、契约 137/137、安全 1/1，行/分支覆盖均为 100%（3608/3608、1346/1346）。CandidateStore 另一项 RED 顺序偏差仍已披露。完整产品仍为 Release No-Go；授权网关、浏览器运行时、双宿主执行和 50 个基准场景均未完成。
 
 ## 仓库审计摘要
 
-- 当前开发工作树：`/Users/inaodeng/.codex/worktrees/w5-scope-action-gateway/bugmaster`，活动分支 `develop`；PR #15–#20 均已合并。PR #20 合并提交为 `42f9b5d`，合并时本地与远端 `main`、`develop` 同步；PR #20 仅改计划/进度文档，运行时代码基线仍为 `9d83f5a`。W1-03 实现提交 `f2a3d3a` 和复核记录提交 `f90bd8d` 已推送到 `origin/develop`；`main` 仍在 `42f9b5d`。项目所有者已指示继续推进 W1-03 的 PR 流程；按单 PR 规则，合并前不启动下一片。此前 PR #17–#20 的文档变更不代表浏览器运行时或双宿主已验证。
+- 当前开发工作树：`/Users/inaodeng/.codex/worktrees/w5-scope-action-gateway/bugmaster`，活动分支 `develop`；本地与 origin/develop 已同步，origin/main 为 `bdfdacf9`。PR #23 当前开放，等待 CI 与所有者手动审阅。
 - GitHub 上游：`AI-Native-QA-Lab/bugmaster`；个人项目 fork：`naodeng/bugmaster`。两者均为公开仓库，当前连接具有管理员权限。
-- 仓库简介与 13 个主题标签的同步、起始提交 `cef3cb5` 推送到个人 fork，均为早期历史记录；PR #13 合并提交 `5c640a21` 是治理基线；当前 `develop` 已包含 PR #15–#20。PR #20 不含运行时代码。
+- 仓库简介与 13 个主题标签的同步、起始提交 cef3cb5 推送到个人 fork，均为早期历史记录；PR #13 合并提交 5c640a21 是治理基线；PR #20 的文档变更不含运行时代码。当前 develop 与远端分支状态见本文件首条仓库记录。
 - 当前代码来源：用户提供的 `/Users/inaodeng/Downloads/bugmaster 2/`（128 个文件）。该 v1.1 基线采用 11 个 Discovery / Validation / Reporting（发现/验证/报告）Skill ID；旧 v1.0 的 `hunt-*` 目录不导入。
 - 现有实现仍是工程起点：`bugmaster_core` 已有严格表面/范围门禁与本地 OpenAPI（开放 API 描述格式）3 静态发现；没有 URL（统一资源定位符）/Browser（浏览器）动态发现或真实 API（应用程序接口）/浏览器执行闭环。
 - 16 个 Patterns 属于候选规则，50 个 Benchmark 属于计划清单；不能据此声称真实验证完成。
@@ -18,8 +18,8 @@
 
 | 工作流 | 目标 | 状态 | 验收证据 / 下一步 |
 |---|---|---|---|
-| W0 | 开发基线与品牌/Skill 名称统一 | 本地检查通过 | `check_branding.py`、`validate_catalog.py`、Skill 命名契约通过；基线提交 `cef3cb5` 已推送到 fork |
-| W1 | Scope（授权范围）、Surface（测试表面）、Feature（功能）、Oracle（预期行为判定依据）、Finding（缺陷记录）、Evidence（证据）、Journal（动作日志）数据契约 | 部分实现；W1-02 已合并；W1-03 五条 P2、一项 Spec 复核缺口及一项 URI 错误类型问题已修复；Q15 代码扫描通过，安全扫描待完成 | 已有 Scope、Feature Inventory（功能清单）、Approval（审批）、Action（动作）、Event（事件）、Checkpoint（检查点）、Session（会话）、Oracle（预期行为判定依据）/Evidence（证据）和 Candidate Assessment（候选评估）契约；`validate_contract_bindings()` 完成记录结构与跨记录字段绑定。W1-03 新增全仓封闭本地 Schema 注册表和版本入口校验，并递归检查被引用目标的引用闭包，加载期与运行期复用 JSON Pointer 实际基准，详见 [TDD 记录](2026-11-25_W1_SCHEMA_REFERENCE_REGISTRY_TDD_ZH.md)。这些实现不认证来源/审核人、不授权或派发。Evidence 原件持久化、可信来源校验及 Confirmed Gate（缺陷确认门禁）仍未实现 |
+| W0 | 开发基线与品牌/Skill 名称统一 | W0-01 已完成；W0-02 审查/修复中 | 基线门禁已有记录；当前核对状态机、持久化权威路径与跨契约字段，详见 2026-12-02 W0-02 审查记录 |
+| W1 | Scope（授权范围）、Surface（测试表面）、Feature（功能）、Oracle（预期行为判定依据）、Finding（缺陷记录）、Evidence（证据）、Journal（动作日志）数据契约 | 部分实现；W1-02（PR #16）和 W1-03（PR #21、#22）已合并；W1-01 仍待整体验收 | W1-02 完成 Scope/Action/Approval 字段绑定；W1-03 完成封闭 Schema 注册表与引用闭包校验。二者不认证来源、不授权或派发。W0-02 本轮修复 canonical Oracle v1 与 CandidateAssessment 的字段适配，并增加 SessionStore 状态迁移校验；尚未形成完整证据原件存储、可信来源适配或 Confirmed Gate。
 | W2 | 11 个独立 Skill（技能包） | 本地闭包验证通过 | 11 个包均含规范 Skill/Pattern（缺陷模式）闭包且 Manifest（清单）摘要一致；Codex/Claude 干净安装和真实 Eval（评测）未验证 |
 | W3 | 16 个 Bug Pattern（缺陷模式） | 候选规则 | 需适用/排除条件、Oracle（预期行为判定依据）、反例和真实对照评测 |
 | W4 | 风险路由与有界自主探索 | 部分实现 | `scripts/discover_openapi.py` 可从本地 OpenAPI（开放 API 描述格式）3 JSON 输出稳定 ID 和 JSON Pointer（JSON 指针）来源清单；URL（统一资源定位符）/Browser（浏览器）发现、风险路由与动态执行仍待实现 |
@@ -57,12 +57,18 @@
 | W1-02 最新修复后验证 | PASS（通过） | 单元 639/639、契约 134/134、安全 1/1；行/分支覆盖 3159/3159 与 1152/1152（均 100%）；品牌、目录和 Benchmark（基准评测）结构扫描通过；Release（正式发布）门禁按预期 NO-GO，详见 [W1-02 契约绑定 TDD 记录](2026-11-25_W1_APPROVAL_EXECUTION_BINDING_TDD_ZH.md) |
 | 当前 W1-02 代码/安全复核 | PASS（通过） | Codex 代码复核未发现可执行缺陷；最终安全复核未发现代码问题，文档计数歧义已修复。Approval 不绑定 surface（测试表面）的目标粒度作为未来可信网关设计事项记录。Codex 安全复核不是独立真人审查。详见 [W1-02 契约绑定 TDD 记录](2026-11-25_W1_APPROVAL_EXECUTION_BINDING_TDD_ZH.md) |
 | W1-02 发布质量门禁 | NO-GO（预期） | 真实功能清单尚未冻结，功能执行证据未超过 60%，核心功能缺少实际 Happy（成功）/Negative（失败）/Edge（边界）场景；不影响本切片定向实现测试通过，产品仍不可发布 |
-| W1-03 Schema 引用完整性定向单测（三轮复核） | PASS（通过） | `test_schema_registry.py`：41/41；包含别名目标相对引用、重复应用 ID 拒绝、JSON Pointer 子资源基准、被引用 default 内部子资源和普通 default `$id` 基准一致性 |
-| W1-03 全量单测/契约/安全套件（三轮复核） | PASS（通过） | 单测 680/680、契约 134/134、安全测试 1/1；Python 3.12.16，固定依赖位于 `/private/tmp/bugmaster-provenance-test-deps` |
-| W1-03 行/分支覆盖率（三轮复核） | PASS（通过，100% / 100%） | `bugmaster_core` 与 `scripts`：3355/3355 语句、1218/1218 分支；覆盖 JSON `/private/tmp/bugmaster-pr21-fifth-review-coverage.json` |
-| W1-03 品牌/目录/基准结构检查 | PASS（通过） | `check_branding.py`、`validate_catalog.py`、`validate_benchmark.py` 结构检查通过；Benchmark（基准评测）场景未执行 |
-| W1-03 Q15 Codex 代码/聚焦安全扫描 | 代码扫描 PASS；Codex 安全扫描待完成 | PR 头 `4a4c46d` 代码扫描已完成、无新发现；本地 Standards、Spec 和聚焦源码安全复核无发现。GitHub 安全扫描状态仍未启动，本机只读安全扫描未返回结果；R2 合并门禁未满足。扫描不检查部署/打包，不等同完整渗透测试或独立真人审查 |
-| W1-03 Release Gate（发布门禁） | NO-GO（预期） | 功能清单未冻结、业务功能覆盖未超过 60%，且核心功能的 Happy/Negative/Edge 实际执行证据缺失；与本切片单测通过相互独立，完整产品仍不可发布 |
+| W1-03 PR #21 最终 CI（持续集成）验证 | PASS（通过） | 最终 PR 头 `858d605`，GitHub Actions #145：单测 713 项（4 项按条件跳过）、契约 134/134、安全测试 1/1；行/分支覆盖 3510/3510、1286/1286，均 100%。
+| W1-03 PR #22 CI（持续集成）验证 | PASS（通过） | PR #22 最终 head `10506302`，GitHub Actions #147：单测 732 项（4 项跳过）、契约 134/134、安全 1/1；行覆盖 99.83%、分支覆盖 99.70%。
+| W1-03 Q15 Codex 扫描证据 | 部分核实 | PR #22 代码扫描针对 `10506302` 且无可执行发现；PR 正文声称聚焦安全扫描通过，但 GitHub 状态回执没有安全扫描 commit SHA。PR #21 最终 head 扫描回执同样未核实。 |
+| W1-03 Release Gate（发布门禁） | NO-GO（预期） | 真实功能清单未冻结、功能执行覆盖未超过 60%、核心功能 Happy/Negative/Edge（成功/失败/边界）实际证据缺失；50 个 Benchmark（基准评测）场景未执行。 |
+| W0-02 定向 Oracle / Session TDD | PASS（通过；两项 TDD 顺序问题已记录） | Candidate Assessment 单测最新 72/72、Assessment Schema 契约 14/14、Candidate Schema 契约 14/14、SessionStore 134/134、MetadataStore 86/86；新增 invalid `featureRef` review-event RED/GREEN 回归。详见 [W0-02 跨契约审查与 TDD 记录](2026-12-02_W0_CROSS_CONTRACT_REVIEW_ZH.md)。 |
+| W0-02 全量单元测试 | PASS（通过） | Python 3.12，755 项；覆盖数据 `/private/tmp/bugmaster-w0-02-pr23-final.coverage`。 |
+| W0-02 行/分支覆盖 | PASS（通过，100% / 100%） | `bugmaster_core` + `scripts`：3608/3608 条语句、1346/1346 条分支。完整结果见 W0-02 TDD 记录。 |
+| W0-02 100% 单元行覆盖门禁 / CI 断言 | PASS（通过） | 定向契约 6/6、单测 4/4；99/100 和 18/19 被拒绝，100/100 与 19/19 通过。本地 gate 与 GitHub `contract` workflow 一致。 |
+| W0-02 全量契约/安全测试 | PASS（通过） | 契约 137/137、安全 1/1；安全测试不替代 Q15 代码/安全扫描。 |
+| W0-02 品牌 / Catalog / Benchmark 结构 | PASS / PASS / PASS（结构） | `check_branding.py`、`validate_catalog.py`、`validate_benchmark.py`；Benchmark 场景本身未执行。 |
+| W0-02 提交级 Q15 代码/安全扫描 | PASS（通过） | PR diff 复核在 head `05a5326` 找到一项 P2，已按 RED/GREEN 在提交 `7aa92b1` 修复；修复后完整 PR diff 的代码/安全复扫结果见 PR #23。 |
+| W0-02 功能质量门禁 | NO-GO（预期） | Feature Inventory 未冻结、业务执行覆盖未超过 60%、各核心功能缺 Happy/Negative/Edge 实际执行证据；产品继续保持 Release No-Go。 |
 | 历史单元测试与覆盖率 | 仅作历史参考 | 早期 PR #10 / Candidate Assessment 整合结果为 474/474、96/96 和 100% 行/分支覆盖；基线与范围均不同于当前 W7 工作树，不作为本轮门禁 |
 | 业务功能覆盖率 >60% | 未达成 | 目前没有真实业务执行证据 |
 | 核心 Happy（成功）/Negative（失败）/Edge（边界）场景 | 未达成 | 每个核心功能都需这三类场景的实际通过证据 |
@@ -74,11 +80,12 @@
 
 11 个独立包的离线构建/闭包/摘要核验见 [Standalone 打包验证记录](2026-11-18_STANDALONE_PACKAGING_VERIFY_ZH.md)。
 
-## 执行顺序
+## 计划对齐与执行顺序
 
-1. 运行基线静态检查、单元/契约测试与当前质量门禁，记录真实输出。
-2. PR #15–#20 均已合并；PR #20 合并时远端 `main` 与 `develop` 同步于 `42f9b5d`，该 PR 只改计划/进度文档，运行时代码基线仍为 `9d83f5a`。W1-02 的证据见 [契约绑定 TDD 记录](2026-11-25_W1_APPROVAL_EXECUTION_BINDING_TDD_ZH.md)；W1-03 的原始实现与 PR #21 两轮四条 P2 修复证据见 [Schema 注册表 TDD 记录](2026-11-25_W1_SCHEMA_REFERENCE_REGISTRY_TDD_ZH.md)。本地全量验证通过，修复推送和 Q15 最终复扫完成后更新现有 PR #21；合并前不启动下一片。
-3. PR #17 完成浏览器探索工具比较、真人审核边界和隔离 Order Demo（订单演示项目）的验收方案；文档审查已完成，未接入浏览器运行时或完成双宿主验证。后续 W5 调研记录了当前 Codex 宿主用户验证路由的服务来源限制。W5-01 暂无可用的第三方插件授权通道，维持全风险拒绝；在项目所有者确认可信授权来源或批准另行设计前，不启动依赖 W5-01 的 W5-02/W6-01，也不开启动作派发。
-4. 变更若实质需要独立真人安全审查，先由 Codex 完成代码与安全审查，再把审查对象、依据、影响和待决定事项单独列出，与项目所有者讨论。不得把 Codex 审查写成真人独立签署；是否接受剩余风险由项目所有者确认，PR 仍由项目所有者手动合并。Q16 公开发行的双人授权维持独立规则。
-5. 每次只推进一个功能 PR；每轮更新本矩阵和独立中文开发记录。不得将内部纵向切片作为缩水 MVP 对外发布。
+1. PR #22 已合并到 main，远端 main 为 `bdfdacf9`；W0-02 运行时代码提交 `e3f86cc` 与验证记录已推送到 develop。PR #23 从 develop 指向 main。PR #22 CI 对应 732/4 跳过、134、1 项结果。
+2. W0-01 的既定验收证据已在仓库。W0-02 已定义并实现 Session 状态转换表，修复 CandidateAssessment 的 Oracle v1、完整身份/目标绑定、重复快捷路径和 `append_review_event()` featureRef 校验。全量验证通过；最终 PR diff 复核发现的一项 P2 已修复，修复后 Q15 代码/安全扫描通过。PR #23 等待新的 CI 和项目所有者手动审阅/合并。
+3. 计划顺序存在一处需显式处理的历史差异：W1-02、W1-03 已合并，而任务清单仍将 W1-01 列为二者的依赖且 W1-01 尚未整体验收。不得把 W1-02/03 的完成误记为 W1-01 完成；在 W1-01 关闭前，要核对其剩余范围和依赖边，不扩展 Q1–Q17 范围。
+4. W5-01 的可信审批来源尚未解决，can_dispatch() 继续对所有风险等级拒绝；依赖该来源的 W5-02/W6-01 暂停。W10-02 本轮仅补充调研映射，工具未安装、Browser Case（浏览器用例）未运行；双宿主实测仍等 W5-02、W7-02、W9-02。
+5. 后续每个 PR（拉取请求）先由 Codex 按 Q15 完成代码扫描；R2/R3 改动对同一提交另做 Codex 安全扫描，再由项目所有者确认并手动合并。若具体工作有独立真人审查要求，先列出对象、依据和影响单独讨论；Q16（公开发行双人授权）仍由两名不同真人执行。
+6. 每次只推进一个工作切片。W0-02 的实现、定向与全量验证、独立复审、Q15 扫描已完成，PR #23 等待项目所有者手动审阅/合并。PR 合并并将 develop 快进到最新 main 后，再开始 W1-01。所有已验证、待执行和历史证据分开记录。
 

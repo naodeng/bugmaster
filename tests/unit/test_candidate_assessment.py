@@ -14,6 +14,7 @@ def candidate(**updates):
         "revision": 1,
         "observedSurface": "api",
         "patternId": "BP-API-002",
+        "featureRef": "F-ORDER-IDEMPOTENCY",
         "oracleRef": "OR-001",
         "evidenceRefs": ["EV-001"],
         "environmentCheck": "passed",
@@ -32,7 +33,22 @@ def candidate(**updates):
 
 
 def oracle(**updates):
-    value = {"oracleId": "OR-001", "status": "validated", "sourceRef": "requirements.md#idempotency"}
+    value = {
+        "schemaVersion": "1.0",
+        "oracleId": "OR-001",
+        "revision": 1,
+        "statement": "An order request with the same idempotency key has one side effect.",
+        "appliesTo": {
+            "targetRef": "API-ORDERS",
+            "featureRef": "F-ORDER-IDEMPOTENCY",
+        },
+        "source": {
+            "reference": "requirements.md#idempotency",
+            "sha256": "a" * 64,
+            "byteLength": 42,
+        },
+        "recordedAt": "2026-11-22T10:00:00Z",
+    }
     value.update(updates)
     return value
 
@@ -134,13 +150,106 @@ class CandidateAssessmentTests(unittest.TestCase):
             append_review_event(assessment, review_event(evidenceRefs=["EV-001\n"]))
 
     def test_real_bug_is_retained_as_candidate_not_confirmed(self):
-        assessment = assess_candidate(candidate(), oracle(), [evidence()])
+        canonical_oracle = oracle()
+        self.assertNotIn("status", canonical_oracle)
+        self.assertNotIn("sourceRef", canonical_oracle)
+        assessment = assess_candidate(candidate(), canonical_oracle, [evidence()])
         self.assertEqual(assessment["decision"], "candidate")
         self.assertNotEqual(assessment["decision"], "confirmed")
         self.assertEqual(assessment["reasonCodes"], [])
+        self.assertEqual(assessment["featureRef"], canonical_oracle["appliesTo"]["featureRef"])
+
+    def test_oracle_accepts_schema_valid_lowercase_rfc3339_separators(self):
+        for timestamp in (
+            "2026-11-22t10:00:00Z",
+            "2026-11-22T10:00:00z",
+            "2026-11-22t10:00:00z",
+        ):
+            with self.subTest(timestamp=timestamp):
+                assessment = assess_candidate(
+                    candidate(), oracle(recordedAt=timestamp), [evidence()]
+                )
+                self.assertEqual(assessment["decision"], "candidate")
+                self.assertNotIn("ORACLE_UNCONFIRMED", assessment["reasonCodes"])
+
+    def test_oracle_accepts_integral_json_numbers_for_integer_fields(self):
+        oracle_documents = []
+        decimal_revision = oracle()
+        decimal_revision["revision"] = 1.0
+        oracle_documents.append(decimal_revision)
+        decimal_length = oracle()
+        decimal_length["source"]["byteLength"] = 42.0
+        oracle_documents.append(decimal_length)
+
+        for oracle_document in oracle_documents:
+            with self.subTest(oracle=oracle_document):
+                assessment = assess_candidate(candidate(), oracle_document, [evidence()])
+                self.assertEqual(assessment["decision"], "candidate")
+                self.assertNotIn("ORACLE_UNCONFIRMED", assessment["reasonCodes"])
+
+    def test_oracle_integer_fields_do_not_accept_booleans(self):
+        for field, value in (("revision", True), ("byteLength", True)):
+            oracle_document = oracle()
+            if field == "revision":
+                oracle_document[field] = value
+            else:
+                oracle_document["source"][field] = value
+            with self.subTest(field=field):
+                assessment = assess_candidate(candidate(), oracle_document, [evidence()])
+                self.assertEqual(assessment["decision"], "needs_review")
+                self.assertIn("ORACLE_UNCONFIRMED", assessment["reasonCodes"])
+
+    def test_oracle_for_a_different_target_requires_review(self):
+        other_target_identity = dict(candidate()["identity"], targetRef="API-PAYMENTS")
+        assessment = assess_candidate(
+            candidate(identity=other_target_identity), oracle(), [evidence()]
+        )
+        self.assertEqual(assessment["decision"], "needs_review")
+        self.assertIn("ORACLE_UNCONFIRMED", assessment["reasonCodes"])
+
+    def test_oracle_for_a_different_feature_requires_review(self):
+        assessment = assess_candidate(
+            candidate(featureRef="F-PAYMENTS-REFUND"), oracle(), [evidence()]
+        )
+        self.assertEqual(assessment["decision"], "needs_review")
+        self.assertIn("ORACLE_UNCONFIRMED", assessment["reasonCodes"])
+
+    def test_missing_candidate_feature_binding_requires_review(self):
+        candidate_without_feature = candidate()
+        del candidate_without_feature["featureRef"]
+        assessment = assess_candidate(candidate_without_feature, oracle(), [evidence()])
+        self.assertEqual(assessment["decision"], "needs_review")
+        self.assertIn("ORACLE_UNCONFIRMED", assessment["reasonCodes"])
+
+    def test_oracle_requires_candidate_identity_for_target_binding(self):
+        assessment = assess_candidate(
+            candidate(identity=None), oracle(), [evidence()]
+        )
+        self.assertEqual(assessment["decision"], "needs_review")
+        self.assertIn("ORACLE_UNCONFIRMED", assessment["reasonCodes"])
+
+    def test_identity_oracle_reference_must_match_candidate_reference(self):
+        mismatched_identity = dict(candidate()["identity"], oracleRef="OR-OTHER")
+        assessment = assess_candidate(
+            candidate(identity=mismatched_identity), oracle(), [evidence()]
+        )
+        self.assertEqual(assessment["decision"], "needs_review")
+        self.assertIn("ORACLE_UNCONFIRMED", assessment["reasonCodes"])
+
+    def test_oracle_with_unrecognized_status_requires_review(self):
+        assessment = assess_candidate(
+            candidate(), oracle(status="draft"), [evidence()]
+        )
+        self.assertEqual(assessment["decision"], "needs_review")
+        self.assertIn("ORACLE_UNCONFIRMED", assessment["reasonCodes"])
+
+    def test_non_object_oracle_requires_review(self):
+        assessment = assess_candidate(candidate(), None, [evidence()])
+        self.assertEqual(assessment["decision"], "needs_review")
+        self.assertIn("ORACLE_UNCONFIRMED", assessment["reasonCodes"])
 
     def test_missing_oracle_requires_review(self):
-        assessment = assess_candidate(candidate(), oracle(status="pending"), [evidence()])
+        assessment = assess_candidate(candidate(), oracle(source=None), [evidence()])
         self.assertEqual(assessment["decision"], "needs_review")
         self.assertIn("ORACLE_UNCONFIRMED", assessment["reasonCodes"])
 
@@ -321,6 +430,47 @@ class CandidateAssessmentTests(unittest.TestCase):
         self.assertEqual(assessment["duplicateOf"], {"candidateId": "CF-001", "revision": 1})
         self.assertIn("DUPLICATE_CANDIDATE", assessment["reasonCodes"])
 
+    def test_duplicate_requires_a_valid_applicable_oracle(self):
+        existing = assess_candidate(candidate(), oracle(), [evidence()])
+        incoming = candidate(
+            candidateId="CF-002",
+            observedSurface="browser",
+            evidenceRefs=["EV-002"],
+        )
+
+        assessment = assess_candidate(
+            incoming,
+            oracle(status="draft"),
+            [evidence("EV-002")],
+            duplicate_of=existing,
+        )
+
+        self.assertEqual(assessment["decision"], "needs_review")
+        self.assertIn("ORACLE_UNCONFIRMED", assessment["reasonCodes"])
+        self.assertNotIn("duplicateOf", assessment)
+
+    def test_duplicate_requires_a_matching_feature_binding(self):
+        existing = assess_candidate(
+            candidate(featureRef="F-PAYMENTS-REFUND"), oracle(), [evidence()]
+        )
+        incoming = candidate(
+            candidateId="CF-002",
+            observedSurface="browser",
+            evidenceRefs=["EV-002"],
+            featureRef="F-PAYMENTS-REFUND",
+        )
+
+        assessment = assess_candidate(
+            incoming,
+            oracle(),
+            [evidence("EV-002")],
+            duplicate_of=existing,
+        )
+
+        self.assertEqual(assessment["decision"], "needs_review")
+        self.assertIn("ORACLE_UNCONFIRMED", assessment["reasonCodes"])
+        self.assertNotIn("duplicateOf", assessment)
+
     def test_duplicate_link_with_different_identity_is_rejected(self):
         existing = assess_candidate(candidate(), oracle(), [evidence()])
         incoming = candidate(candidateId="CF-002", identity={"targetRef": "OTHER"})
@@ -398,6 +548,9 @@ class CandidateAssessmentTests(unittest.TestCase):
             {"observedSurface": ""},
             {"patternId": None},
             {"patternId": "BP-API-2"},
+            {"featureRef": ""},
+            {"featureRef": "   "},
+            {"featureRef": None},
             {"oracleRef": ""},
             {"oracleRef": {"id": "OR-001"}},
         ):
@@ -507,6 +660,8 @@ class CandidateAssessmentTests(unittest.TestCase):
             candidate(identity={"targetRef": "API-ORDERS"}), oracle(), [evidence()]
         )
         self.assertNotIn("identity", assessment)
+        self.assertEqual(assessment["decision"], "needs_review")
+        self.assertIn("ORACLE_UNCONFIRMED", assessment["reasonCodes"])
 
     def test_policy_required_human_review_keeps_candidate_pending(self):
         assessment = assess_candidate(candidate(reviewRequired=True), oracle(), [evidence()])
@@ -597,6 +752,16 @@ class CandidateAssessmentTests(unittest.TestCase):
                 corrupt = copy.deepcopy(assessment)
                 corrupt["evidenceRefs"] = refs
                 with self.assertRaisesRegex(ValueError, "review-event-evidence-invalid"):
+                    append_review_event(corrupt, review_event())
+
+    def test_review_event_rejects_invalid_assessment_feature_ref(self):
+        assessment = assess_candidate(candidate(), oracle(), [evidence()])
+
+        for feature_ref in (None, "   "):
+            with self.subTest(feature_ref=feature_ref):
+                corrupt = copy.deepcopy(assessment)
+                corrupt["featureRef"] = feature_ref
+                with self.assertRaisesRegex(ValueError, "review-assessment-invalid"):
                     append_review_event(corrupt, review_event())
 
     def test_review_event_id_cannot_overwrite_existing_feedback(self):

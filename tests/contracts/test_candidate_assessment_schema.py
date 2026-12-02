@@ -9,6 +9,7 @@ from bugmaster_core.candidate_assessment import REASON_CODES, assess_candidate
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SCHEMA_PATH = ROOT / "schemas" / "candidate-assessment.schema.json"
+ORACLE_SCHEMA_PATH = ROOT / "schemas" / "oracle.schema.json"
 NEEDS_REVIEW_PATH = ROOT / "examples" / "contracts" / "candidate-assessment-needs-review.json"
 REJECTED_PATH = ROOT / "examples" / "contracts" / "candidate-assessment-rejected.json"
 
@@ -17,8 +18,13 @@ class CandidateAssessmentSchemaTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+        cls.oracle_schema = json.loads(ORACLE_SCHEMA_PATH.read_text(encoding="utf-8"))
         Draft202012Validator.check_schema(cls.schema)
+        Draft202012Validator.check_schema(cls.oracle_schema)
         cls.validator = Draft202012Validator(cls.schema, format_checker=FormatChecker())
+        cls.oracle_validator = Draft202012Validator(
+            cls.oracle_schema, format_checker=FormatChecker()
+        )
         cls.needs_review = json.loads(NEEDS_REVIEW_PATH.read_text(encoding="utf-8"))
         cls.rejected = json.loads(REJECTED_PATH.read_text(encoding="utf-8"))
 
@@ -38,6 +44,7 @@ class CandidateAssessmentSchemaTests(unittest.TestCase):
             "revision": 1,
             "observedSurface": "api",
             "patternId": "BP-API-002",
+            "featureRef": "F-ORDER-IDEMPOTENCY",
             "oracleRef": "OR-001",
             "evidenceRefs": ["EV-010"],
             "environmentCheck": "passed",
@@ -50,7 +57,23 @@ class CandidateAssessmentSchemaTests(unittest.TestCase):
                 "violationSignature": "duplicate-side-effect",
             },
         }
-        oracle = {"oracleId": "OR-001", "status": "validated", "sourceRef": "req.md"}
+        oracle = {
+            "schemaVersion": "1.0",
+            "oracleId": "OR-001",
+            "revision": 1,
+            "statement": "An order request with the same idempotency key has one side effect.",
+            "appliesTo": {
+                "targetRef": "API-ORDERS",
+                "featureRef": "F-ORDER-IDEMPOTENCY",
+            },
+            "source": {
+                "reference": "req.md",
+                "sha256": "a" * 64,
+                "byteLength": 6,
+            },
+            "recordedAt": "2026-11-22T10:00:00Z",
+        }
+        self.assertEqual(list(self.oracle_validator.iter_errors(oracle)), [])
         evidence = {
             "evidenceId": "EV-010",
             "source": "tool-execution",
@@ -61,7 +84,47 @@ class CandidateAssessmentSchemaTests(unittest.TestCase):
             "oracleResult": "violated",
         }
         assessment = assess_candidate(candidate, oracle, [evidence])
+        self.assertEqual(assessment["decision"], "candidate")
+        self.assertEqual(assessment["featureRef"], candidate["featureRef"])
         self.assertEqual(list(self.validator.iter_errors(assessment)), [])
+
+        for timestamp in (
+            "2026-11-22t10:00:00Z",
+            "2026-11-22T10:00:00z",
+            "2026-11-22t10:00:00z",
+        ):
+            with self.subTest(timestamp=timestamp):
+                lowercase_oracle = copy.deepcopy(oracle)
+                lowercase_oracle["recordedAt"] = timestamp
+                self.assertEqual(
+                    list(self.oracle_validator.iter_errors(lowercase_oracle)), []
+                )
+                assessment = assess_candidate(
+                    candidate, lowercase_oracle, [evidence]
+                )
+                self.assertEqual(assessment["decision"], "candidate")
+
+        for field, value in (("revision", 1.0), ("byteLength", 6.0)):
+            with self.subTest(integer_field=field):
+                integral_oracle = copy.deepcopy(oracle)
+                if field == "revision":
+                    integral_oracle[field] = value
+                else:
+                    integral_oracle["source"][field] = value
+                self.assertEqual(
+                    list(self.oracle_validator.iter_errors(integral_oracle)), []
+                )
+                assessment = assess_candidate(candidate, integral_oracle, [evidence])
+                self.assertEqual(assessment["decision"], "candidate")
+
+        unsupported_status_oracle = copy.deepcopy(oracle)
+        unsupported_status_oracle["status"] = "draft"
+        self.assertTrue(list(self.oracle_validator.iter_errors(unsupported_status_oracle)))
+        assessment = assess_candidate(
+            candidate, unsupported_status_oracle, [evidence]
+        )
+        self.assertEqual(assessment["decision"], "needs_review")
+        self.assertIn("ORACLE_UNCONFIRMED", assessment["reasonCodes"])
 
         extra_identity = copy.deepcopy(candidate)
         extra_identity["identity"]["unrecognized"] = "ignored"

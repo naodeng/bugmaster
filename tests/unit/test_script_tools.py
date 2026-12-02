@@ -738,6 +738,12 @@ class ScriptToolsTests(unittest.TestCase):
                 validate_coverage(root / "missing.json"),
                 ["missing-unit-coverage-report"],
             )
+            invalid_totals = root / "invalid-totals.json"
+            invalid_totals.write_text(json.dumps({"totals": []}), encoding="utf-8")
+            self.assertEqual(
+                validate_coverage(invalid_totals),
+                ["unit-line-coverage-report-invalid"],
+            )
             ledger = root / "features.json"
             matrix = root / "cases.json"
             feature = {
@@ -759,20 +765,20 @@ class ScriptToolsTests(unittest.TestCase):
             self.assertIn("unfrozen-or-empty-feature-inventory", reasons)
             self.assertIn("duplicate-feature-id", reasons)
 
-    def test_quality_gate_rejects_coverage_below_85_percent_and_core_case_evidence(self):
+    def test_quality_gate_rejects_coverage_below_100_percent_and_core_case_evidence(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)
             coverage = root / "coverage.json"
             coverage.write_text(
-                json.dumps({"totals": {"covered_lines": 84, "num_statements": 100}}),
+                json.dumps({"totals": {"covered_lines": 99, "num_statements": 100}}),
                 encoding="utf-8",
             )
             self.assertEqual(
                 validate_coverage(coverage),
-                ["unit-line-coverage-below-85-percent"],
+                ["unit-line-coverage-below-100-percent"],
             )
             coverage.write_text(
-                json.dumps({"totals": {"covered_lines": 85, "num_statements": 100}}),
+                json.dumps({"totals": {"covered_lines": 100, "num_statements": 100}}),
                 encoding="utf-8",
             )
             self.assertEqual(validate_coverage(coverage), [])

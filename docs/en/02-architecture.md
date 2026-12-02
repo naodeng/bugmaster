@@ -44,7 +44,7 @@ Patterns (16): BP-BIZ-001/002/003; BP-STATE-001/002/003; BP-API-001/002/003; BP-
 1. Exactly 11 Skills, not 8/10; Q9 added one to Q4's ten.
 2. Exactly 16 Patterns, not 12; UI adds four.
 3. E0–E4 evidence maturity is orthogonal to Finding lifecycle, reproduction state, reviewer status and severity.
-4. Root `.bugmaster/` is the only project data root; per-Finding immutable revisions and `current.json` are authoritative; `finding.json` is generated current view.
+4. Root `.bugmaster/` is the only project data root. The current Finding store uses immutable revisions plus `metadata.head` as its authoritative pointer; it does not generate a `finding.json` view, report or index.
 5. No guaranteed execution protection from prompt-only policies. The official controlled gateway enforces actions; unsupported host tools are advisory and must not be used for bounded autonomy.
 6. G0–G3 comparative groups use the same independent scorer; group G0 must never be scored using only its own weaker gate.
 7. Pattern lifecycle `candidate/reviewed/verified/deprecated`; Skill lifecycle `proposed/experimental/candidate/stable/deprecated/retired`.

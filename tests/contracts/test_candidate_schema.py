@@ -19,6 +19,7 @@ def candidate_document():
         "revision": 1,
         "observedSurface": "api",
         "patternId": "BP-API-002",
+        "featureRef": "F-ORDER-IDEMPOTENCY",
         "decision": "needs_review",
         "reasonCodes": ["ORACLE_UNCONFIRMED"],
         "oracleRef": None,
@@ -32,6 +33,7 @@ def candidate_document():
         "revision": 1,
         "observedSurface": "api",
         "patternId": "BP-API-002",
+        "featureRef": "F-ORDER-IDEMPOTENCY",
         "oracleRef": None,
         "evidenceRefs": ["EV-001"],
         "environmentCheck": "unknown",
@@ -62,6 +64,18 @@ class CandidateSchemaTests(unittest.TestCase):
 
     def test_candidate_revision_matches_contract(self):
         self.assertEqual(list(self.validator.iter_errors(candidate_document())), [])
+
+    def test_candidate_feature_ref_remains_optional_for_existing_records(self):
+        document = candidate_document()
+        del document["featureRef"]
+        del document["candidateAssessment"]["featureRef"]
+        self.assertEqual(list(self.validator.iter_errors(document)), [])
+
+    def test_candidate_feature_refs_must_not_be_blank(self):
+        document = candidate_document()
+        document["featureRef"] = "   "
+        document["candidateAssessment"]["featureRef"] = "   "
+        self.assertTrue(list(self.validator.iter_errors(document)))
 
     def test_candidate_rejects_unknown_fields(self):
         document = candidate_document()

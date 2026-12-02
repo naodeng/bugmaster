@@ -36,7 +36,7 @@ MVP 不开发独立 Agent Runtime、Web UI、任务队列、数据库或语义�
 - **11 Skills**：`bug-discovery`、`discover-business-logic`、`discover-boundary-defects`、`discover-state-defects`、`discover-api-contract-defects`、`discover-api-idempotency-defects`、`discover-web-interaction-defects`、`discover-ui-api-inconsistencies`、`bug-validation`、`bug-reporting`、`bug-regression-recommendation`。
 - **16 Patterns**：BP-BIZ-001/002/003；BP-STATE-001/002/003；BP-API-001/002/003；BP-BOUNDARY-001/002/003；BP-UI-001/002/003/004。此前长 ID `BP-API-IDEMPOTENCY-001` 仅作为 `BP-API-002` 的历史别名候选，不允许同时成为第二份权威 Pattern。
 - E0–E4 仅表示证据成熟度，与 Finding 状态、复现状态、Review、Severity 分开。
-- 数据根目录统一 `.bugmaster/`。不可变 Revision + `current.json` 为权威；`finding.json` 是可重建当前视图。
+- 数据根目录统一 `.bugmaster/`。当前 FindingStore 以不可变 Revision 和 `metadata.head` 作为权威；现有存储不生成 `finding.json` 视图、报告或索引。
 - Pattern 生命周期 candidate/reviewed/verified/deprecated；Skill 生命周期 proposed/experimental/candidate/stable/deprecated/retired。
 - 统一外部评估器判定 G0–G3，避免各实验组使用各自较弱的验证规则。
 - 宿主命令与安装命令是待测试的目标，不是已经验证的功能。
