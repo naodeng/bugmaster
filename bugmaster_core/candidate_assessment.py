@@ -436,6 +436,9 @@ def _append_review_event(assessment, event, *, allow_historical_event):
     identity_is_invalid = (
         "identity" in assessment and _identity(assessment) is None
     )
+    feature_ref_is_invalid = (
+        "featureRef" in assessment and not _nonempty(assessment.get("featureRef"))
+    )
     duplicate_reference = assessment.get("duplicateOf")
     duplicate_reference_is_invalid = (
         "duplicateOf" in assessment
@@ -459,6 +462,7 @@ def _append_review_event(assessment, event, *, allow_historical_event):
         or false_positive_refs_are_invalid
         or counter_refs_are_invalid
         or identity_is_invalid
+        or feature_ref_is_invalid
         or duplicate_reference_is_invalid
         or not isinstance(decision, str)
         or decision not in _CANDIDATE_DECISIONS

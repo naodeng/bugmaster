@@ -754,6 +754,16 @@ class CandidateAssessmentTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "review-event-evidence-invalid"):
                     append_review_event(corrupt, review_event())
 
+    def test_review_event_rejects_invalid_assessment_feature_ref(self):
+        assessment = assess_candidate(candidate(), oracle(), [evidence()])
+
+        for feature_ref in (None, "   "):
+            with self.subTest(feature_ref=feature_ref):
+                corrupt = copy.deepcopy(assessment)
+                corrupt["featureRef"] = feature_ref
+                with self.assertRaisesRegex(ValueError, "review-assessment-invalid"):
+                    append_review_event(corrupt, review_event())
+
     def test_review_event_id_cannot_overwrite_existing_feedback(self):
         assessment = assess_candidate(candidate(), oracle(), [evidence()])
         reviewed = append_review_event(assessment, review_event())
