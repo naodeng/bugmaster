@@ -64,6 +64,23 @@ def _next_revision(document, **changes):
     return result
 
 
+_SESSION_STATUS_TRANSITIONS = {
+    "created": {"created", "ready", "blocked", "cancelled"},
+    "ready": {"ready", "running", "paused", "blocked", "failed", "cancelled"},
+    "running": {
+        "running", "paused", "recovering", "completed", "failed", "blocked", "cancelled"
+    },
+    "paused": {"paused", "ready", "running", "recovering", "blocked", "failed", "cancelled"},
+    "recovering": {
+        "recovering", "ready", "running", "paused", "blocked", "failed", "cancelled"
+    },
+    "completed": {"completed"},
+    "failed": {"failed"},
+    "blocked": {"blocked", "recovering", "failed", "cancelled"},
+    "cancelled": {"cancelled"},
+}
+
+
 class SessionStoreTests(unittest.TestCase):
     def make_store(self, root, session_id="session-1"):
         SessionStore, _, _ = _session_store_types(self)
@@ -225,6 +242,89 @@ class SessionStoreTests(unittest.TestCase):
         if include_revisions:
             store._revisions_dir.mkdir(mode=0o700, exist_ok=True)
             os.chmod(store._revisions_dir, 0o700)
+
+    def test_read_rejects_a_persisted_non_created_initial_status(self):
+        import bugmaster_core.session_store as session_store_module
+
+        _, _, SessionCorruptionError = _session_store_types(self)
+        with tempfile.TemporaryDirectory() as directory:
+            store = self.make_store(directory)
+            store.create(_valid_session())
+            invalid_initial = _valid_session()
+            invalid_initial["status"] = "running"
+            payload = session_store_module._canonical_bytes(invalid_initial)
+            revision_path = store._revisions_dir / "00000001.json"
+            revision_path.write_bytes(payload + b"\n")
+            os.chmod(revision_path, 0o600)
+            history_digest = session_store_module._advance_history_digest(
+                session_store_module._EMPTY_HISTORY_DIGEST, payload
+            )
+            with store._locked() as storage:
+                store._write_head_locked(
+                    storage,
+                    store._head_payload(1, payload, history_digest),
+                )
+
+            with self.assertRaisesRegex(
+                SessionCorruptionError, "initial Session status is invalid"
+            ):
+                store.read_latest()
+
+    def test_create_rejects_a_non_created_initial_status(self):
+        _, SessionStoreError, _ = _session_store_types(self)
+        with tempfile.TemporaryDirectory() as directory:
+            store = self.make_store(directory)
+            session = _valid_session()
+            session["status"] = "running"
+
+            with self.assertRaisesRegex(SessionStoreError, "initial Session status"):
+                store.create(session)
+
+            self.assertIsNone(store.read_latest())
+
+    def test_session_status_transition_table(self):
+        store = self.make_store("unused")
+        statuses = set(_SESSION_STATUS_TRANSITIONS)
+        self.assertEqual(
+            set().union(*_SESSION_STATUS_TRANSITIONS.values()), statuses
+        )
+        for previous_status, allowed_statuses in _SESSION_STATUS_TRANSITIONS.items():
+            previous = _valid_session()
+            previous["status"] = previous_status
+            for current_status in statuses:
+                with self.subTest(
+                    previous=previous_status, current=current_status
+                ):
+                    current = _next_revision(previous, status=current_status)
+                    if current_status in allowed_statuses:
+                        store._validate_transition(previous, current)
+                    else:
+                        with self.assertRaisesRegex(
+                            ValueError, "invalid Session status transition"
+                        ):
+                            store._validate_transition(previous, current)
+
+    def test_append_rejects_transition_out_of_a_completed_session(self):
+        _, SessionStoreError, _ = _session_store_types(self)
+        with tempfile.TemporaryDirectory() as directory:
+            store = self.make_store(directory)
+            created = _valid_session()
+            store.create(created)
+            ready = _next_revision(created, status="ready")
+            store.append_revision(ready, expected_revision=1)
+            running = _next_revision(ready, status="running")
+            store.append_revision(running, expected_revision=2)
+            completed = _next_revision(running, status="completed")
+            store.append_revision(completed, expected_revision=3)
+
+            with self.assertRaisesRegex(
+                SessionStoreError, "invalid Session status transition"
+            ):
+                store.append_revision(
+                    _next_revision(completed, status="running"), expected_revision=4
+                )
+
+            self.assertEqual(store.read_latest(), completed)
 
     def test_create_persists_revision_one_and_returns_independent_data(self):
         SessionStore, _, _ = _session_store_types(self)

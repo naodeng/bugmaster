@@ -7,6 +7,8 @@ from unittest import mock
 
 from bugmaster_core.schema_registry import (
     SchemaRegistryError,
+    _is_draft_2020_12,
+    _normalize_runtime_schema,
     _schema_resources,
     get_schema_validator,
     validate_schema_registry,
@@ -40,6 +42,22 @@ class SchemaRegistryTests(unittest.TestCase):
     def assert_registry_error(self, expected_code):
         with self.assertRaisesRegex(SchemaRegistryError, expected_code):
             validate_schema_registry(self.directory)
+
+    def test_draft_checker_rejects_nonstring_and_malformed_uris(self):
+        self.assertFalse(_is_draft_2020_12(None))
+        self.assertFalse(_is_draft_2020_12("http://[::1"))
+
+    def test_runtime_schema_normalizer_ignores_non_object_subschema(self):
+        self.assertIsNone(_normalize_runtime_schema([], "https://example.test/root.json", None))
+
+    def test_resource_checker_rejects_unsupported_embedded_dialect(self):
+        resource = mock.Mock()
+        resource.contents = {"$schema": "https://json-schema.org/draft/2019-09/schema"}
+        resource.id.return_value = "https://example.test/legacy.json"
+        resource.subresources.return_value = ()
+
+        with self.assertRaisesRegex(SchemaRegistryError, "schema-draft-unsupported"):
+            list(_schema_resources(resource, "https://example.test/root.json"))
 
     def test_effective_root_rejects_malformed_declared_id(self):
         resource = mock.Mock()

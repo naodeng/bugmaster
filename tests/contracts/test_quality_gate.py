@@ -6,16 +6,25 @@ from quality_gate import validate_coverage,validate_functional
 class GateContractTests(unittest.TestCase):
     def test_missing_coverage_fails(self):
         self.assertIn('missing-unit-coverage-report',validate_coverage(None))
-    def test_85_percent_unit_line_coverage_threshold(self):
+    def test_coverage_report_requires_an_object_totals_record(self):
         with tempfile.TemporaryDirectory() as tmp:
             p=Path(tmp)/'coverage.json'
-            p.write_text(json.dumps({'totals':{'covered_lines':84,'num_statements':100}}))
-            self.assertEqual(validate_coverage(p), ['unit-line-coverage-below-85-percent'])
-            p.write_text(json.dumps({'totals':{'covered_lines':85,'num_statements':100}}))
+            for document in ({"totals": None}, {"totals": []}):
+                p.write_text(json.dumps(document))
+                self.assertEqual(
+                    validate_coverage(p), ['unit-line-coverage-report-invalid']
+                )
+
+    def test_100_percent_unit_line_coverage_threshold(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp)/'coverage.json'
+            p.write_text(json.dumps({'totals':{'covered_lines':99,'num_statements':100}}))
+            self.assertEqual(validate_coverage(p), ['unit-line-coverage-below-100-percent'])
+            p.write_text(json.dumps({'totals':{'covered_lines':100,'num_statements':100}}))
             self.assertEqual(validate_coverage(p), [])
             p.write_text(json.dumps({'totals':{'covered_lines':16,'num_statements':19}}))
-            self.assertEqual(validate_coverage(p), ['unit-line-coverage-below-85-percent'])
-            p.write_text(json.dumps({'totals':{'covered_lines':17,'num_statements':20}}))
+            self.assertEqual(validate_coverage(p), ['unit-line-coverage-below-100-percent'])
+            p.write_text(json.dumps({'totals':{'covered_lines':19,'num_statements':19}}))
             self.assertEqual(validate_coverage(p),[])
     def test_equal_sixty_percent_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -69,8 +78,10 @@ class WorkflowCoverageGateTests(unittest.TestCase):
                 )
                 return result
 
-        self.assertEqual(run_gate(85,100).returncode,0)
-        self.assertEqual(run_gate(17,20).returncode,0)
+        self.assertNotEqual(run_gate(99,100).returncode,0)
+        self.assertEqual(run_gate(100,100).returncode,0)
+        self.assertNotEqual(run_gate(18,19).returncode,0)
+        self.assertEqual(run_gate(19,19).returncode,0)
         self.assertNotEqual(run_gate(100,1).returncode,0)
         self.assertNotEqual(run_gate(True,1).returncode,0)
         incomplete=run_gate(84,100)

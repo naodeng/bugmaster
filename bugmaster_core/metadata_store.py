@@ -627,6 +627,7 @@ class CandidateStore(_RevisionedMetadataStore):
             "revision",
             "observedSurface",
             "patternId",
+            "featureRef",
             "oracleRef",
             "evidenceRefs",
             "falsePositiveChecks",
@@ -674,7 +675,14 @@ class CandidateStore(_RevisionedMetadataStore):
 
     def _validate_transition(self, previous, current, *, persisted=False):
         error_type = MetadataCorruptionError if persisted else MetadataStoreError
-        for field in ("candidateId", "observedSurface", "patternId", "oracleRef", "identity"):
+        for field in (
+            "candidateId",
+            "observedSurface",
+            "patternId",
+            "featureRef",
+            "oracleRef",
+            "identity",
+        ):
             if previous.get(field) != current.get(field):
                 raise error_type("Candidate identity cannot change across revisions")
         for old_values, new_values in (
